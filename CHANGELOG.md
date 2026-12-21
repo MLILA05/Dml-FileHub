@@ -2,6 +2,12 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-21 (Render dashboard diagnosis)
+
+- Authenticated the approved Membe's Render workspace in the dashboard and confirmed the Git Deployment Credentials list is empty. The API key remains valid; it does not establish Git provider access.
+- Render's required first-time welcome survey currently blocks the web service configuration screen. Await owner-provided survey answer; then connect the repository or use the public Git repository option and create a Free web service.
+- No service created, live health check not performed, and no paid resources used.
+
 ## [0.2.0-alpha] - 2026-12-21
 
 ### Changed
