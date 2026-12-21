@@ -21,10 +21,16 @@ All meaningful development changes must be recorded here. Each AI assistant or d
 - No sensitive credentials in tracked files.
 
 ### Verification
+- GitHub Actions Python test workflow added; no successful CI run verified yet.
+- Local test execution blocked because the execution container cannot resolve github.com.
+- Render Free service creation attempted but Render rejected the repository URL as an invalid repository. The actual repository name ends in a period; recommend renaming it to Dml-FileHub in GitHub Settings before retrying.
 - Automated unit tests provided in `tests/`; execute with `python -m pytest -q`.
 - Live Telegram interaction and Render deployment **not yet verified**.
 
 ### Limitations / known gaps
+- Uploaded files are currently held in memory during operations, not written to isolated on-disk temporary folders. This must be corrected or bounded more strictly before public release.
+- Webhook currently awaits processing; redesign with fast acknowledgment and durable jobs before production traffic.
+- asyncio.to_thread timeout cannot terminate a running native converter thread; OS-level worker/resource isolation is future work.
 - MongoDB integration, persistent queue, crash recovery, usage analytics, daily quotas, Swahili translations, and advanced file tools are not implemented.
 - In-memory merge workflow resets on Render sleep/restart.
 - Resource limits on the free instance mean larger conversions may fail.
