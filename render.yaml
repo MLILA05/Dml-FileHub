@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: dml-filehub
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: WEBHOOK_BASE_URL
+        sync: false
+      - key: MAX_FILE_SIZE_MB
+        value: "20"
+      - key: MAX_CONCURRENT_JOBS
+        value: "1"
+      - key: PROCESSING_TIMEOUT_SECONDS
+        value: "120"
