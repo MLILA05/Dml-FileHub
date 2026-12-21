@@ -2,6 +2,14 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-21 (Telegram credential verification and deployment retry)
+
+- Owner reported completing repository authorization, but the subsequent direct Render Free service creation request in the approved My Workspace still returned HTTP 400: invalid repository. Both authorized workspace service lists were checked; neither contains Dml FileHub.
+- GitHub authorization browser page still showed an unsuccessful passkey authentication; repository integration permission remains unverified.
+- Telegram Bot API getMe returned HTTP 200 and confirmed @Dmlfilehubbot. The separately supplied numeric ID differs from the verified bot ID; do not configure it as an administrator without owner confirmation.
+- MongoDB credentials were supplied for future configuration, but this alpha does not implement MongoDB and no live service exists to configure. No credentials were written to source control.
+- No live deployment or public health endpoint exists. No paid resources were created and no other services were changed.
+
 ## [Unreleased] - 2026-12-21 (alternate authorized workspace)
 
 - Owner approved deploying in the replacement Render API key's My Workspace, where five existing GitHub-backed Free services were verified. No existing service was modified.
