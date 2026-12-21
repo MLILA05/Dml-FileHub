@@ -2,6 +2,19 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-21 (API authentication follow-up)
+
+### Verified
+- Owner-supplied Render API credential authenticated successfully: HTTP 200 from the owners and services endpoints. The credential belongs to Membe's workspace; the owner explicitly approved deploying there on Free only.
+- Independently confirmed GitHub's public repository metadata and main branch via HTTP 200 responses.
+- Tried Render's official service creation API directly with both the repository URL and canonical .git clone URL, explicitly specifying the Free plan, Frankfurt, Python runtime and /health. Both attempts returned HTTP 400: invalid repository.
+- The workspace contained zero services before the retry. No successful service creation or paid resource was reported.
+- Local git remote inspection could not complete due to a certificate-chain error; TLS verification was not disabled.
+
+### Blocker and next step
+- Render authentication is not the blocker. Repository access/connection needs to be checked in the authenticated Render dashboard. The exact cause is unconfirmed. Connect or reauthorize the GitHub deployment integration for MLILA05/Dml-FileHub, then retry the Free service creation.
+- Health endpoint cannot be verified live until the service is deployed. No secret was recorded in tracked files.
+
 ## [Unreleased] - 2026-12-21
 
 ### Deployment investigation
