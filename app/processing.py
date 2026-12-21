@@ -1,0 +1,112 @@
+"""Synchronous converters run in a bounded worker thread, never on webhook event loop."""
+import io
+from pathlib import Path
+from PIL import Image, ImageOps, UnidentifiedImageError
+from pypdf import PdfReader, PdfWriter
+
+MAX_PDF_PAGES = 100
+MAX_PIXELS = 24_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+
+class ProcessingError(Exception):
+    pass
+
+def sniff(data: bytes) -> str:
+    if data.startswith(b"%PDF-"):
+        return "pdf"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image"
+    raise ProcessingError("Unsupported file. Please send a PDF, JPG, PNG or WebP.")
+
+def _reader(raw: bytes) -> PdfReader:
+    if sniff(raw) != "pdf":
+        raise ProcessingError("Expected a PDF file.")
+    try:
+        r = PdfReader(io.BytesIO(raw), strict=True)
+        if r.is_encrypted:
+            raise ProcessingError("Password-protected PDFs are not supported yet.")
+        if len(r.pages) > MAX_PDF_PAGES:
+            raise ProcessingError("PDF has too many pages for this version.")
+        return r
+    except ProcessingError:
+        raise
+    except Exception as exc:
+        raise ProcessingError("The PDF could not be read.") from exc
+
+def pdf_merge(chunks: list[bytes]) -> bytes:
+    if not 2 <= len(chunks) <= 5:
+        raise ProcessingError("Merge needs 2 to 5 PDF documents.")
+    writer = PdfWriter()
+    total_pages = 0
+    for chunk in chunks:
+        r = _reader(chunk)
+        total_pages += len(r.pages)
+        if total_pages > MAX_PDF_PAGES:
+            raise ProcessingError("Combined PDF exceeds the page limit.")
+        for page in r.pages:
+            writer.add_page(page)
+    target = io.BytesIO()
+    writer.write(target)
+    return target.getvalue()
+
+def pdf_rotate(raw: bytes) -> bytes:
+    r = _reader(raw)
+    writer = PdfWriter()
+    for p in r.pages:
+        p.rotate(90)
+        writer.add_page(p)
+    target = io.BytesIO()
+    writer.write(target)
+    return target.getvalue()
+
+def pdf_split(raw: bytes) -> list[bytes]:
+    r = _reader(raw)
+    if len(r.pages) > 10:
+        raise ProcessingError("Split supports at most 10 pages on the free service.")
+    outputs = []
+    for page in r.pages:
+        w = PdfWriter()
+        w.add_page(page)
+        stream = io.BytesIO()
+        w.write(stream)
+        outputs.append(stream.getvalue())
+    return outputs
+
+def image_convert(raw: bytes, target: str) -> tuple[bytes, str]:
+    if sniff(raw) != "image":
+        raise ProcessingError("Expected a JPG, PNG or WebP image.")
+    if target not in {"jpg", "png", "webp", "pdf"}:
+        raise ProcessingError("Invalid image output format.")
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            im.verify()
+        with Image.open(io.BytesIO(raw)) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.width * im.height > MAX_PIXELS:
+                raise ProcessingError("Image dimensions are too large.")
+            if target in {"jpg", "pdf"}:
+                # Flatten transparency on white to preserve appearance.
+                canvas = Image.new("RGB", im.size, "white")
+                if "A" in im.getbands():
+                    canvas.paste(im.convert("RGBA"), mask=im.convert("RGBA").getchannel("A"))
+                else:
+                    canvas.paste(im.convert("RGB"))
+                im = canvas
+            else:
+                im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+            out = io.BytesIO()
+            if target == "jpg":
+                im.save(out, format="JPEG", quality=87, optimize=True)
+            elif target == "png":
+                im.save(out, format="PNG", optimize=True)
+            elif target == "webp":
+                im.save(out, format="WEBP", quality=85, method=3)
+            else:
+                im.save(out, format="PDF")
+            return out.getvalue(), target
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise ProcessingError("The image could not be processed.") from exc
