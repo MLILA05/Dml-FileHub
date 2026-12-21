@@ -2,6 +2,19 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-21
+
+### Deployment investigation
+- Confirmed repository rename to `MLILA05/Dml-FileHub`, public visibility, default branch `main`, and access to the committed source.
+- Confirmed `render.yaml` specifies a Free Python web service and `/health`; the route exists in the FastAPI app.
+- Connected Render workspace was reachable but had no services. Service creation with the verified canonical Git clone URL (including `.git`) and Free plan returned HTTP 400 `invalid repository`, even with auto-deploy disabled.
+- Opened Render dashboard deployment flow; it redirected to sign-in. Secure sign-in was not completed, so the GitHub integration could not be inspected or repaired in the dashboard.
+- No service created, no paid resources provisioned, and no live health response verified. No user credentials added to GitHub.
+
+### Next
+- Sign in to Render and connect or reauthorize the GitHub integration for this specific repository, or select the public Git repository source. Select the Free instance type and verify the build/start commands and health path from `render.yaml`.
+- After service creation, verify deploy status and an actual HTTP response from `/health`. Configure Telegram secrets separately in Render and run end-to-end bot tests before public use.
+
 ## [0.1.0-alpha] - 2026-12-21
 
 ### Added
