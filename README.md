@@ -1,0 +1,35 @@
+# Dml FileHub
+
+Telegram-first smart file assistant. Built with Python, aiogram 3, FastAPI, and a privacy-first processing pipeline. Designed for Render Free, with honest limits.
+
+## Current stage
+**Foundation / alpha.** Implemented: webhook receiver, welcome/help/tools/privacy commands, PDF and image upload detection, safe temporary download, PDF merge using an interactive multi-file workflow, PDF splitting into single pages (maximum 10 pages), PDF rotation, image conversion to JPG/PNG/WebP, image-to-PDF conversion, isolated job directories, file size and processing limits, and cleanup.
+
+Not yet implemented: Word conversion, video, audio, OCR, ZIP, admin analytics, database-backed user state, and advanced processing. These are planned, not production features.
+
+## Start here (for any AI or developer)
+1. Read [AGENTS.md](AGENTS.md).
+2. Read [CHANGELOG.md](CHANGELOG.md) and [ROADMAP.md](ROADMAP.md).
+3. Inspect the actual code and run tests before making changes.
+4. Record each change in CHANGELOG.md.
+
+## Local start
+1. Install Python 3.12 and create a virtual environment.
+2. `pip install -r requirements.txt`
+3. Copy `.env.example` to `.env`, provide BOT_TOKEN and WEBHOOK_SECRET.
+4. `uvicorn app.main:app --host 0.0.0.0 --port 10000`
+5. For a public webhook, set WEBHOOK_BASE_URL to the HTTPS URL of your running service. Telegram cannot reach localhost directly.
+
+Render: deploy a **Free** Python web service. Add BOT_TOKEN, WEBHOOK_BASE_URL, WEBHOOK_SECRET in Render environment variables, then deploy. The service sleeps when idle; it is not appropriate for heavy media conversions or reliable sustained background jobs.
+
+### Commands
+`/start`, `/help`, `/tools`, `/privacy`, `/cancel`. Attach a PDF or image in a private chat to get applicable conversion options. PDF merge: attach the first PDF, choose Merge, send a second PDF, then tap Finish Merge. Merge session state is currently in-memory and is lost on a restart.
+
+### Privacy
+Uploaded files are processed in temporary folders and removed when the operation completes. Logs must not include file contents. Files also exist on Telegram infrastructure; deleting local temporary files does not delete Telegram copies.
+
+### Limits
+20 MB upload (configured); 10-page splitting; 1 concurrent processing job per instance; 120-second timeout; current Telegram hosted Bot API download limitations also apply. Initial single-instance in-memory state is not durable.
+
+### Deployment warning
+The bot will not process Telegram requests without a valid BOT_TOKEN and WEBHOOK_SECRET. Do not commit tokens, Render keys, or MongoDB credentials. Review AGENTS.md before continuing.
