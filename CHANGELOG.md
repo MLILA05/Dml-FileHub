@@ -1,0 +1,52 @@
+# Changelog
+
+All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
+
+## [0.1.0-alpha] - 2026-12-21
+
+### Added
+- Initial Telegram-only Dml FileHub foundation (Python/FastAPI/aiogram).
+- Health endpoint and secret-verified webhook ingestion.
+- Welcome, help, tools, privacy and cancel commands.
+- Automatic PDF and image detection using file signatures.
+- Inline tool selection with per-user callback ownership checks.
+- PDF operations: merge two or more PDFs (session workflow), rotate pages, split into per-page PDFs (max 10).
+- Image operations: convert JPG/PNG/WebP and image to PDF.
+- Output delivery through Telegram, temporary per-job directories and cleanup.
+- Environment configuration, Render Free configuration, smoke tests and GitHub handoff guidelines.
+
+### Security
+- Webhook secret check; no files accepted from group chats.
+- 20 MB size cap, bounded concurrent processing, process timeout, actual signature checks, and download size enforcement.
+- No sensitive credentials in tracked files.
+
+### Verification
+- Automated unit tests provided in `tests/`; execute with `python -m pytest -q`.
+- Live Telegram interaction and Render deployment **not yet verified**.
+
+### Limitations / known gaps
+- MongoDB integration, persistent queue, crash recovery, usage analytics, daily quotas, Swahili translations, and advanced file tools are not implemented.
+- In-memory merge workflow resets on Render sleep/restart.
+- Resource limits on the free instance mean larger conversions may fail.
+- More comprehensive malicious-PDF, memory-limit and concurrency tests are required.
+
+### Next actions
+1. Validate tests and small real-file workflows locally.
+2. Configure BOT_TOKEN, WEBHOOK_SECRET, and WEBHOOK_BASE_URL as Render secrets.
+3. Deploy and verify a basic PDF/image conversion via actual Telegram client.
+4. Add MongoDB-backed state and safe daily quotas.
+5. Build remaining tools progressively, within Render Free constraints.
+
+---
+
+## Template for future entries
+
+## [VERSION] - YYYY-MM-DD
+### Changed
+- ...
+### Tests
+- ...
+### Known issues
+- ...
+### Next
+- ...
