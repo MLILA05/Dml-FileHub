@@ -2,6 +2,13 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-21 (dashboard creation attempts)
+
+- Owner cleared onboarding survey. Dashboard recognized the public Git repository MLILA05/Dml-FileHub and populated Python runtime, main branch and the expected build/start commands.
+- Selected Free ($0/month, 512 MB), Frankfurt, /health, and attempted to create the web service. Render returned "This action is not allowed."
+- Retried after reconnecting the public repository, disabling auto-deploy and removing the optional project association. Same refusal. Verified through the authorized API that Membe's workspace still has zero services.
+- Deployment is blocked by Render's service-creation refusal, not a build error. Exact cause remains unknown; check Git provider authorization and any account verification or service-creation restrictions with Render support. Do not provision paid resources. No live health endpoint exists yet.
+
 ## [Unreleased] - 2026-12-21 (Render dashboard diagnosis)
 
 - Authenticated the approved Membe's Render workspace in the dashboard and confirmed the Git Deployment Credentials list is empty. The API key remains valid; it does not establish Git provider access.
