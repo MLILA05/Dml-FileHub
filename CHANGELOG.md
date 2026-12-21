@@ -2,6 +2,14 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-21 (alternate authorized workspace)
+
+- Owner approved deploying in the replacement Render API key's My Workspace, where five existing GitHub-backed Free services were verified. No existing service was modified.
+- Direct service creation in that workspace with both the canonical repository HTTPS URL and the .git clone URL returned HTTP 400: invalid repository. Verified no Dml FileHub service was present before retrying.
+- Render GitHub App authorization page was opened, but GitHub sign-in via passkey failed. No changes to GitHub App permissions were made.
+- Render's build-sources list returned HTTP 200 with no sources. Shared build reuse requires separate access and may consume billable pipeline minutes; no additional resources were provisioned.
+- Next: grant the Render GitHub App access to this specific repository, then retry via the approved API key and verify the live health endpoint. The exact reason for Render's repository refusal is not yet confirmed.
+
 ## [Unreleased] - 2026-12-21 (dashboard creation attempts)
 
 - Owner cleared onboarding survey. Dashboard recognized the public Git repository MLILA05/Dml-FileHub and populated Python runtime, main branch and the expected build/start commands.
