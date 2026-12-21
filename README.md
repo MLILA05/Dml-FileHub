@@ -3,7 +3,7 @@
 Telegram-first smart file assistant. Built with Python, aiogram 3, FastAPI, and a privacy-first processing pipeline. Designed for Render Free, with honest limits.
 
 ## Current stage
-**Foundation / alpha.** Implemented: webhook receiver, welcome/help/tools/privacy commands, PDF and image upload detection, safe temporary download, PDF merge using an interactive multi-file workflow, PDF splitting into single pages (maximum 10 pages), PDF rotation, image conversion to JPG/PNG/WebP, image-to-PDF conversion, isolated job directories, file size and processing limits, and cleanup.
+**Foundation / alpha.** Implemented: webhook receiver, welcome/help/tools/privacy commands, PDF and image upload detection, safe temporary download, PDF merge using an interactive multi-file workflow, PDF splitting into single pages (maximum 10 pages), PDF rotation, image conversion to JPG/PNG/WebP, image-to-PDF conversion, selectable PDF text extraction, bounded file downloads and reference-only sessions.
 
 Not yet implemented: Word conversion, video, audio, OCR, ZIP, admin analytics, database-backed user state, and advanced processing. These are planned, not production features.
 
@@ -23,13 +23,13 @@ Not yet implemented: Word conversion, video, audio, OCR, ZIP, admin analytics, d
 Render: deploy a **Free** Python web service. Add BOT_TOKEN, WEBHOOK_BASE_URL, WEBHOOK_SECRET in Render environment variables, then deploy. The service sleeps when idle; it is not appropriate for heavy media conversions or reliable sustained background jobs.
 
 ### Commands
-`/start`, `/help`, `/tools`, `/privacy`, `/cancel`. Attach a PDF or image in a private chat to get applicable conversion options. PDF merge: attach the first PDF, choose Merge, send a second PDF, then tap Finish Merge. Merge session state is currently in-memory and is lost on a restart.
+`/start`, `/help`, `/tools`, `/privacy`, `/cancel`. Attach a PDF or image in a private chat to get applicable conversion options. PDF merge: attach the first PDF, choose Merge, send a second PDF, then tap Finish Merge. Merge state stores only Telegram file references (not raw files), expires after five minutes of inactivity, and is lost on restart. Each merge is capped at five PDFs and 20 MB combined by default.
 
 ### Privacy
-Uploaded files are processed in temporary folders and removed when the operation completes. Logs must not include file contents. Files also exist on Telegram infrastructure; deleting local temporary files does not delete Telegram copies.
+Raw file data is held in memory only during validation and conversion; waiting sessions retain Telegram file IDs and metadata, not uploaded bytes. Sessions expire for use after five minutes; stale references are pruned on subsequent activity. Logs must not include file contents. Files also exist on Telegram infrastructure; deleting local temporary files does not delete Telegram copies.
 
 ### Limits
-20 MB upload (configured); 10-page splitting; 1 concurrent processing job per instance; 120-second timeout; current Telegram hosted Bot API download limitations also apply. Initial single-instance in-memory state is not durable.
+20 MB upload (configured); 10-page splitting; 1 concurrent processing job per instance; 120-second soft conversion timeout (threads cannot be terminated and capacity remains occupied until they finish); current Telegram hosted Bot API download limitations also apply. Initial single-instance in-memory state is not durable.
 
 ### Deployment warning
 The bot will not process Telegram requests without a valid BOT_TOKEN and WEBHOOK_SECRET. Do not commit tokens, Render keys, or MongoDB credentials. Review AGENTS.md before continuing.

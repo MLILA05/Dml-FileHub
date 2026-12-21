@@ -8,9 +8,12 @@
 - [x] PDF merge, rotate and limited split
 - [x] Image to JPG/PNG/WebP and PDF
 - [ ] Live Telegram testing with real credentials
-- [ ] Render Free deploy and health verification
+- [ ] Render Free deploy and health verification (deferred by owner)
 
 ## Phase 2 — Reliability
+- [x] Reference-only bounded sessions, expiry and stale-button protection
+- [x] Bounded downloads and aggregate PDF merge size cap
+- [x] Local health and session tests
 - [ ] MongoDB Atlas Free users and durable session state
 - [ ] Daily usage limits with atomic counters
 - [ ] Job lifecycle with recovery and idempotency
@@ -19,7 +22,8 @@
 - [ ] Stronger CPU, memory and timeout containment
 
 ## Phase 3 — More processing
-- [ ] PDF compress, page extraction, text extraction, protect and unlock
+- [x] Extract selectable PDF text (not OCR)
+- [ ] PDF compress, page extraction, protect and unlock
 - [ ] Office conversions (licensing and memory review first)
 - [ ] OCR for EN and SW (resource benchmarks required)
 - [ ] ZIP secure extraction and creation

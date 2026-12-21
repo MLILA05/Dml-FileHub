@@ -2,6 +2,31 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [0.2.0-alpha] - 2026-12-21
+
+### Changed
+- Pending sessions retain only Telegram file IDs, size and detected format; raw uploads are discarded after signature validation and re-fetched for conversion.
+- Added bounded 500-session storage, five-minute inactivity expiry, unique callback session nonces, private-chat command filter, already-consumed callback rejection and 20 MB combined PDF merge input limit by default.
+- Added streaming download size enforcement, serialized downloads, and processing capacity protection while timed-out converter threads exit.
+- Added selectable text extraction from PDF as UTF-8 TXT. Scanned PDFs report that OCR is required.
+- Fixed local .env loading and documented the actual privacy and resource limitations.
+- Deployment deferred at owner's request; repository visibility unchanged.
+
+### Tests
+- Baseline: 3 passed. Updated suite: 9 passed using Python 3.12, including actual PDF text extraction, blank PDF rejection, session capacity/expiry, stale callback rejection, download cap, existing converters and local health/unconfigured webhook.
+- Two non-blocking dependency deprecation warnings observed. No live Telegram or Render validation performed.
+
+### Known issues
+- Webhook still processes synchronously before acknowledging updates; durable queues and replay protection are not implemented.
+- Converter thread timeout is soft, not an OS-level hard stop; memory/CPU containment remains incomplete.
+- Session metadata is pruned lazily, not on a timer; files are re-downloaded for conversion (additional bandwidth). Concurrent uploads and file complexity need further load/adversarial testing.
+- MongoDB, localization, admin, OCR, office and media tools remain pending.
+
+### Next
+- Introduce bounded webhook intake, duplicate update detection and restart-safe job processing.
+- Add process-level conversion containment and resource budgets.
+- Continue additional PDF/image tools, then MongoDB and localization.
+
 ## [Unreleased] - 2026-12-21 (API authentication follow-up)
 
 ### Verified

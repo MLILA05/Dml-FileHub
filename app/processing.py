@@ -76,6 +76,22 @@ def pdf_split(raw: bytes) -> list[bytes]:
         outputs.append(stream.getvalue())
     return outputs
 
+def pdf_extract_text(raw: bytes) -> bytes:
+    """Extract existing selectable text; scanned pages need OCR (not yet supported)."""
+    reader = _reader(raw)
+    blocks = []
+    total = 0
+    for number, page in enumerate(reader.pages, 1):
+        content = page.extract_text() or ""
+        if content.strip():
+            total += len(content)
+            if total > 1_000_000:
+                raise ProcessingError("Extracted text exceeds the size limit.")
+            blocks.append(f"--- Page {number} ---\n{content.strip()}")
+    if not blocks:
+        raise ProcessingError("No selectable text found. Scanned PDFs require OCR.")
+    return "\n\n".join(blocks).encode("utf-8")
+
 def image_convert(raw: bytes, target: str) -> tuple[bytes, str]:
     if sniff(raw) != "image":
         raise ProcessingError("Expected a JPG, PNG or WebP image.")

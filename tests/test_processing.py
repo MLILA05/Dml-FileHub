@@ -40,3 +40,25 @@ def test_invalid_files():
         pdf_merge([make_pdf()])
     with pytest.raises(ProcessingError):
         image_convert(make_pdf(), "jpg")
+
+def test_pdf_text_extraction():
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+    from app.processing import pdf_extract_text
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=200, height=300)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})
+    })
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 12 Tf 10 50 Td (Dml FileHub) Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    out = io.BytesIO()
+    writer.write(out)
+    assert b"Dml FileHub" in pdf_extract_text(out.getvalue())
+    with pytest.raises(ProcessingError, match="OCR"):
+        pdf_extract_text(make_pdf())

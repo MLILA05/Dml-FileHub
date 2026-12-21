@@ -5,7 +5,6 @@ import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 from typing import Optional
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -13,48 +12,47 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message, Update, BufferedInputFile
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.processing import ProcessingError, sniff, pdf_merge, pdf_rotate, pdf_split, image_convert
+from app.sessions import FileRef, Session, SessionStore
+from app.processing import ProcessingError, sniff, pdf_merge, pdf_rotate, pdf_split, image_convert, pdf_extract_text
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("dml_filehub")
 router = Router()
+router.message.filter(F.chat.type == "private")
 dispatcher = Dispatcher()
 dispatcher.include_router(router)
 bot: Optional[Bot] = None
 MAX_BYTES = settings.max_file_size_mb * 1024 * 1024
 sem = asyncio.Semaphore(max(1, settings.max_concurrent_jobs))
 
-@dataclass
-class Upload:
-    raw: bytes
-    kind: str
-    created_at: float = field(default_factory=time.monotonic)
-    merge: list[bytes] = field(default_factory=list)
-    waiting_for_more: bool = False
+# Raw files are downloaded only for signature checks and processing, not retained in sessions.
+uploads = SessionStore()
+download_lock = asyncio.Lock()
 
-# Short-lived ephemeral state; replace with a durable session store in Phase 2.
-uploads: dict[int, Upload] = {}
-ACTIVE_TTL = 300
+class BoundedBuffer(io.BytesIO):
+    def write(self, data):
+        if self.tell() + len(data) > MAX_BYTES:
+            raise ProcessingError("File exceeds this bot's upload limit.")
+        return super().write(data)
 
-def menu(kind: str):
+def menu(kind: str, nonce: str):
     kb = InlineKeyboardBuilder()
     options = (
-        [("Merge PDFs", "merge"), ("Rotate 90°", "rotate"), ("Split pages", "split")]
+        [("Merge PDFs", "merge"), ("Rotate 90°", "rotate"), ("Split pages", "split"), ("Extract text", "text")]
         if kind == "pdf" else
         [("To JPG", "jpg"), ("To PNG", "png"), ("To WebP", "webp"), ("To PDF", "pdf")]
     )
     for text, action in options:
-        kb.button(text=text, callback_data=f"tool:{action}")
+        kb.button(text=text, callback_data=f"tool:{nonce}:{action}")
     kb.adjust(2)
     return kb.as_markup()
 
-def merge_menu():
+def merge_menu(nonce: str):
     kb = InlineKeyboardBuilder()
-    kb.button(text="Finish Merge", callback_data="tool:finish")
-    kb.button(text="Cancel", callback_data="tool:cancel")
+    kb.button(text="Finish Merge", callback_data=f"tool:{nonce}:finish")
+    kb.button(text="Cancel", callback_data=f"tool:{nonce}:cancel")
     kb.adjust(2)
     return kb.as_markup()
 
@@ -64,7 +62,7 @@ async def start(message: Message):
 
 @router.message(Command("tools"))
 async def tools(message: Message):
-    await message.answer("📄 PDF: merge, rotate, split (up to 10 pages).\n🖼 Images: convert to JPG, PNG, WebP or PDF.\n\nOther tools are planned, not yet available.")
+    await message.answer("📄 PDF: merge, rotate, split (up to 10 pages), extract selectable text.\n🖼 Images: convert to JPG, PNG, WebP or PDF.\n\nOther tools are planned, not yet available.")
 
 @router.message(Command("help"))
 async def help_command(message: Message):
@@ -72,59 +70,65 @@ async def help_command(message: Message):
 
 @router.message(Command("privacy"))
 async def privacy(message: Message):
-    await message.answer("🔒 We process files temporarily and discard them after processing or timeout. Telegram may retain copies under its own policies. Do not upload highly sensitive files to a service you have not independently assessed.")
+    await message.answer("🔒 Temporary Telegram file references expire for use after five minutes of inactivity. File content is downloaded for validation and conversion, not stored in session history. Telegram may retain copies under its own policies. Do not upload highly sensitive files to a service you have not independently assessed.")
 
 @router.message(Command("cancel"))
 async def cancel(message: Message):
     if message.from_user:
-        uploads.pop(message.from_user.id, None)
+        uploads.remove(message.from_user.id)
     await message.answer("Current operation cancelled.")
 
-async def _download_file(message: Message) -> tuple[bytes, str]:
+async def _download(file_id: str, reported: int = 0) -> bytes:
     if bot is None:
         raise ProcessingError("Bot is not configured.")
-    tgfile = message.document or message.photo[-1] if (message.document or message.photo) else None
-    if tgfile is None:
-        raise ProcessingError("Please send a file.")
-    reported = tgfile.file_size or 0
     if reported > MAX_BYTES:
         raise ProcessingError("File exceeds this bot's upload limit.")
-    file = await bot.get_file(tgfile.file_id)
-    if file.file_size and file.file_size > MAX_BYTES:
-        raise ProcessingError("File exceeds this bot's upload limit.")
-    buf = io.BytesIO()
-    await bot.download(file, destination=buf)
-    raw = buf.getvalue()
-    if len(raw) > MAX_BYTES:
-        raise ProcessingError("File exceeds this bot's upload limit.")
-    return raw, sniff(raw)
+    async with download_lock:
+        file = await bot.get_file(file_id)
+        if file.file_size and file.file_size > MAX_BYTES:
+            raise ProcessingError("File exceeds this bot's upload limit.")
+        with BoundedBuffer() as buf:
+            await bot.download(file, destination=buf)
+            return buf.getvalue()
+
+async def _read_ref(ref: FileRef) -> bytes:
+    raw = await _download(ref.file_id, ref.size)
+    if sniff(raw) != ref.kind or len(raw) != ref.size:
+        raise ProcessingError("The uploaded file changed. Please send it again.")
+    return raw
 
 @router.message(F.document | F.photo)
 async def new_file(message: Message):
-    if message.chat.type != "private" or not message.from_user:
+    if not message.from_user:
         return
     uid = message.from_user.id
+    if sem.locked():
+        await message.answer("The service is busy. Please retry shortly.")
+        return
     try:
-        raw, kind = await _download_file(message)
+        tgfile = message.document or message.photo[-1]
+        raw = await _download(tgfile.file_id, tgfile.file_size or 0)
+        ref = FileRef(tgfile.file_id, len(raw), sniff(raw))
+        del raw
         prior = uploads.get(uid)
-        if prior and time.monotonic() - prior.created_at > ACTIVE_TTL:
-            prior = None
-            uploads.pop(uid, None)
-        if prior and prior.waiting_for_more:
-            if kind != "pdf":
+        if prior and prior.waiting:
+            if ref.kind != "pdf":
                 raise ProcessingError("Send a PDF to add it to the merge.")
             if len(prior.merge) >= 5:
                 raise ProcessingError("You can merge up to 5 PDFs.")
-            prior.merge.append(raw)
-            prior.created_at = time.monotonic()
-            await message.answer(f"PDF {len(prior.merge)} added. Send another PDF or tap Finish Merge.", reply_markup=merge_menu())
+            if sum(x.size for x in prior.merge) + ref.size > MAX_BYTES:
+                raise ProcessingError("Combined PDF inputs exceed the upload limit.")
+            prior.merge.append(ref)
+            prior.touch()
+            await message.answer(f"PDF {len(prior.merge)} added. Send another PDF or tap Finish Merge.", reply_markup=merge_menu(prior.nonce))
             return
-        uploads[uid] = Upload(raw=raw, kind=kind)
-        await message.answer(f"✅ {kind.upper()} detected ({len(raw)/1024/1024:.2f} MB). Choose an operation:", reply_markup=menu(kind))
+        state = Session(ref)
+        uploads.put(uid, state)
+        await message.answer(f"✅ {ref.kind.upper()} detected ({ref.size/1024/1024:.2f} MB). Choose an operation:", reply_markup=menu(ref.kind, state.nonce))
     except ProcessingError as exc:
         await message.answer(f"⚠️ {exc}")
     except Exception:
-        logger.exception("File handling failed (no file content logged)")
+        logger.warning("File handling failed")
         await message.answer("⚠️ Could not download this file. Please try a smaller file.")
 
 async def _deliver(message: Message, content: bytes, filename: str):
@@ -136,65 +140,87 @@ async def _deliver(message: Message, content: bytes, filename: str):
 
 @router.callback_query(F.data.startswith("tool:"))
 async def handle_tool(callback: CallbackQuery):
-    if not callback.from_user or not callback.message or callback.message.chat.type != "private":
+    if not callback.from_user or not isinstance(callback.message, Message) or callback.message.chat.type != "private":
         await callback.answer("Use a private chat with the bot.", show_alert=True)
         return
     uid = callback.from_user.id
     state = uploads.get(uid)
-    if not state or time.monotonic() - state.created_at > ACTIVE_TTL:
-        uploads.pop(uid, None)
-        await callback.answer("Your file session expired. Upload it again.", show_alert=True)
+    parts = (callback.data or "").split(":")
+    if len(parts) != 3 or not state or not secrets.compare_digest(parts[1], state.nonce):
+        await callback.answer("This file session expired. Upload your file again.", show_alert=True)
         return
-    action = (callback.data or "").split(":", 1)[-1]
+    action = parts[2]
     if action == "cancel":
-        uploads.pop(uid, None)
+        uploads.remove(uid, state)
         await callback.answer("Cancelled.")
         await callback.message.answer("Current operation cancelled.")
         return
     if action == "merge":
-        if state.kind != "pdf":
-            await callback.answer("PDF required.", show_alert=True)
+        if state.source.kind != "pdf" or state.waiting:
+            await callback.answer("Merge already started or PDF required.", show_alert=True)
             return
-        state.merge = [state.raw]
-        state.waiting_for_more = True
+        state.merge = [state.source]
+        state.waiting = True
+        state.touch()
         await callback.answer()
-        await callback.message.answer("Send the next PDF (up to 5 total), then tap Finish Merge.", reply_markup=merge_menu())
+        await callback.message.answer("Send the next PDF (up to 5 total), then tap Finish Merge.", reply_markup=merge_menu(state.nonce))
         return
-    if action == "finish" and (not state.waiting_for_more or len(state.merge) < 2):
+    if action == "finish" and (not state.waiting or len(state.merge) < 2):
         await callback.answer("Send at least one more PDF.", show_alert=True)
         return
-    valid_actions = {"rotate", "split", "finish"} if state.kind == "pdf" else {"jpg", "png", "webp", "pdf"}
-    if action not in valid_actions:
+    valid_actions = {"rotate", "split", "text", "finish"} if state.source.kind == "pdf" else {"jpg", "png", "webp", "pdf"}
+    if action not in valid_actions or (state.waiting and action != "finish"):
         await callback.answer("Operation unavailable.", show_alert=True)
         return
     if sem.locked():
         await callback.answer("The service is busy. Please retry shortly.", show_alert=True)
         return
-    await callback.answer("Processing...")
+    # Acquire before first await so a duplicate callback cannot start another job.
+    await sem.acquire()
+    uploads.remove(uid, state)
     try:
-        async with sem:
+        await callback.answer("Processing...")
+        if action == "finish":
+            chunks = [await _read_ref(ref) for ref in state.merge]
+            result = await run_conversion(pdf_merge, chunks)
+            await _deliver(callback.message, result, "merged.pdf")
+        else:
+            raw = await _read_ref(state.source)
             if action == "rotate":
-                result = await asyncio.wait_for(asyncio.to_thread(pdf_rotate, state.raw), timeout=settings.processing_timeout_seconds)
+                result = await run_conversion(pdf_rotate, raw)
                 await _deliver(callback.message, result, "rotated.pdf")
+            elif action == "text":
+                result = await run_conversion(pdf_extract_text, raw)
+                await _deliver(callback.message, result, "extracted.txt")
             elif action == "split":
-                parts = await asyncio.wait_for(asyncio.to_thread(pdf_split, state.raw), timeout=settings.processing_timeout_seconds)
-                for i, part in enumerate(parts, 1):
-                    await _deliver(callback.message, part, f"page_{i}.pdf")
-            elif action == "finish":
-                result = await asyncio.wait_for(asyncio.to_thread(pdf_merge, state.merge), timeout=settings.processing_timeout_seconds)
-                await _deliver(callback.message, result, "merged.pdf")
+                pages = await run_conversion(pdf_split, raw)
+                for i, page in enumerate(pages, 1):
+                    await _deliver(callback.message, page, f"page_{i}.pdf")
             else:
-                result, ext = await asyncio.wait_for(asyncio.to_thread(image_convert, state.raw, action), timeout=settings.processing_timeout_seconds)
+                result, ext = await run_conversion(image_convert, raw, action)
                 await _deliver(callback.message, result, f"converted.{ext}")
-            uploads.pop(uid, None)
-            await callback.message.answer("✅ Done! Send another file anytime.")
+        await callback.message.answer("✅ Done! Send another file anytime.")
     except ProcessingError as exc:
         await callback.message.answer(f"⚠️ {exc}")
     except asyncio.TimeoutError:
         await callback.message.answer("⚠️ Processing timed out. Try a smaller file.")
     except Exception:
-        logger.exception("Processing failed")
+        logger.warning("Processing failed")
         await callback.message.answer("⚠️ Processing failed. Try a smaller or different file.")
+    finally:
+        sem.release()
+
+async def run_conversion(fn, *args):
+    # A thread cannot be forcibly stopped: after a timeout, hold capacity until it exits.
+    task = asyncio.create_task(asyncio.to_thread(fn, *args))
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=settings.processing_timeout_seconds)
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        try:
+            await task
+        except Exception:
+            pass
+        raise
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -208,6 +234,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        uploads.clear()
         if bot:
             await bot.session.close()
             bot = None
