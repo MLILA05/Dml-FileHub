@@ -10,7 +10,7 @@ from aiogram.exceptions import TelegramAPIError
 from app.config import settings
 from app.database import store
 from app.callbacks import acknowledge
-from app.keyboards import send_reply, navigate_reply
+from app.keyboards import send_reply
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -67,19 +67,18 @@ def panel_menu():
         ("🛡 Block users", "block"), ("🛠 Maintenance", "maintenance"),
         ("🔄 Refresh", "panel")])
 
-async def panel(message, navigation=False):
+async def panel(message):
     stats = await store.call(store.stats)
     policy = await store.call(store.policy)
     rate = f"{stats['success'] / stats['jobs'] * 100:.1f}%" if stats["jobs"] else "N/A"
-    sender = navigate_reply if navigation else send_reply
-    await sender(message,
+    await send_reply(message,
         "🔐 Dml FileHub — Admin Panel\n\n"
         f"Total users: {stats['users']}\nActive today (UTC): {stats['active']}\n"
         f"Files processed: {stats['files']}\nSuccess rate: {rate}\n"
         f"Completed attempts: {stats['jobs']}\nBlocked users: {stats['blocked']}\n"
         f"Daily limit: {policy['limit']} jobs\nMaintenance: {'ON' if policy['maintenance'] else 'OFF'}\n\n"
         "Statistics start from database activation.",
-        reply_markup=panel_menu(), menu_screen=True)
+        reply_markup=panel_menu())
 
 async def authorized(message):
     if not owner_message(message):
@@ -177,31 +176,31 @@ async def admin_action(callback: CallbackQuery):
     back = keyboard([("⬅ Admin panel", "panel")])
     try:
         if action in {"panel", "stats"}:
-            await panel(message, navigation=True)
+            await panel(message)
         elif action == "users":
             rows = await store.call(store.recent_users)
             body = "\n".join(f"{u['_id']} — {'Blocked' if u.get('blocked') else 'Active'}" for u in rows)
-            await navigate_reply(message, "Recent users (up to 10)\n" + (body or "No users yet."), reply_markup=back)
+            await send_reply(message, "Recent users (up to 10)\n" + (body or "No users yet."), reply_markup=back)
         elif action == "errors":
             rows = await store.call(store.recent_errors)
             body = "\n".join(f"{r['at']:%Y-%m-%d %H:%M} UTC — {r['action']} failed" for r in rows)
-            await navigate_reply(message, "Recent failed jobs (no file contents)\n" + (body or "No failures recorded."), reply_markup=back)
+            await send_reply(message, "Recent failed jobs (no file contents)\n" + (body or "No failures recorded."), reply_markup=back)
         elif action == "settings":
-            await navigate_reply(message, f"Bot settings\nMode: {settings.bot_mode}\nMax input: {settings.max_file_size_mb} MB\nConcurrent jobs: {settings.max_concurrent_jobs}\nTimeout: {settings.processing_timeout_seconds}s (soft)\nChange runtime settings in VPS .env.", reply_markup=back)
+            await send_reply(message, f"Bot settings\nMode: {settings.bot_mode}\nMax input: {settings.max_file_size_mb} MB\nConcurrent jobs: {settings.max_concurrent_jobs}\nTimeout: {settings.processing_timeout_seconds}s (soft)\nChange runtime settings in VPS .env.", reply_markup=back)
         elif action == "limits":
             policy = await store.call(store.policy)
-            await navigate_reply(message, f"Daily jobs per user: {policy['limit']}\nReset: midnight UTC\nChange with /limit 20. Failed attempts count.", reply_markup=back)
+            await send_reply(message, f"Daily jobs per user: {policy['limit']}\nReset: midnight UTC\nChange with /limit 20. Failed attempts count.", reply_markup=back)
         elif action == "block":
-            await navigate_reply(message, "Use /block USER_ID or /unblock USER_ID. Find IDs under Manage users. Owners cannot be blocked.", reply_markup=back)
+            await send_reply(message, "Use /block USER_ID or /unblock USER_ID. Find IDs under Manage users. Owners cannot be blocked.", reply_markup=back)
         elif action == "maintenance":
             policy = await store.call(store.policy)
-            await navigate_reply(message, f"Maintenance: {'ON' if policy['maintenance'] else 'OFF'}. This restricts new non-owner actions.",
+            await send_reply(message, f"Maintenance: {'ON' if policy['maintenance'] else 'OFF'}. This restricts new non-owner actions.",
                 reply_markup=keyboard([("Enable maintenance", "maint:on"), ("Disable maintenance", "maint:off"), ("⬅ Admin panel", "panel")]))
         elif action in {"maint:on", "maint:off"}:
             await store.call(store.set_policy, "maintenance", action == "maint:on")
             await panel(message)
         elif action == "broadcast":
-            await navigate_reply(message, "Send /broadcast followed by your message. A preview and confirmation are required. Only opted-in users receive announcements (max 100).", reply_markup=back)
+            await send_reply(message, "Send /broadcast followed by your message. A preview and confirmation are required. Only opted-in users receive announcements (max 100).", reply_markup=back)
         elif action.startswith(("send:", "discard:")):
             uid = callback.from_user.id
             draft = drafts.get(uid)

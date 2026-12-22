@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.methods import EditMessageText
+from aiogram.methods import EditMessageReplyMarkup
 from aiogram.types import Chat, Message, InlineKeyboardMarkup, InlineKeyboardButton
 from app.keyboards import KeyboardTracker
 
@@ -61,80 +61,53 @@ def test_failed_new_reply_preserves_previous_button():
         with pytest.raises(RuntimeError, match="send failed"):
             await tracker.reply(src, "Next", reply_markup=menu())
     asyncio.run(run())
-    src.bot.edit_message_reply_markup.assert_not_awaited()
+    assert len(src.bot.edit_message_reply_markup.await_args_list) == 2
+    assert src.bot.edit_message_reply_markup.await_args_list[0].kwargs['reply_markup'] is None
+    assert src.bot.edit_message_reply_markup.await_args_list[1].kwargs['reply_markup'] == menu()
     assert tracker.latest[123] == 10
 
 
 def test_previous_keyboard_loaded_from_database(monkeypatch):
     tracker = KeyboardTracker()
     fake_store = SimpleNamespace(enabled=True, get_keyboard=object(), set_keyboard=object(),
-                                 call=AsyncMock(side_effect=[(42, False), None]))
+                                 call=AsyncMock(side_effect=[42, None]))
     monkeypatch.setattr("app.keyboards.store", fake_store)
     src = source(123, [message(123, 43)])
     asyncio.run(tracker.reply(src, "New", reply_markup=menu()))
     src.bot.edit_message_reply_markup.assert_awaited_once_with(chat_id=123, message_id=42, reply_markup=None)
-    assert fake_store.call.await_args_list[1].args == (fake_store.set_keyboard, 123, 43, False)
+    assert fake_store.call.await_args_list[1].args == (fake_store.set_keyboard, 123, 43)
 
 
-def test_current_navigation_edits_in_place():
+
+def test_collapse_before_new_reply_without_editing_text():
     tracker = KeyboardTracker()
-    tracker.remember(123, 10, True)
+    events = []
     src = source(123, [], mid=10, markup=menu())
-    src.text = "Old menu"
-    src.edit_text = AsyncMock(return_value=message(123, 10))
-    asyncio.run(tracker.navigate(src, "Next menu", reply_markup=menu()))
-    src.edit_text.assert_awaited_once()
-    src.answer.assert_not_awaited()
-    src.bot.edit_message_reply_markup.assert_not_awaited()
-    assert tracker.latest[123] == 10
-
-
-def test_old_menu_or_result_sends_fresh_message():
-    tracker = KeyboardTracker()
-    tracker.remember(123, 20, False)
-    src = source(123, [message(123, 21)], mid=20, markup=menu())
-    src.text = "Conversion complete"
     src.edit_text = AsyncMock()
-    asyncio.run(tracker.navigate(src, "Main menu", reply_markup=menu()))
+    src.delete = AsyncMock()
+
+    async def edit(**kwargs):
+        events.append(("collapse", kwargs["message_id"], kwargs["reply_markup"]))
+
+    async def send(*args, **kwargs):
+        events.append(("reply", args[0]))
+        return message(123, 11)
+
+    src.bot.edit_message_reply_markup = AsyncMock(side_effect=edit)
+    src.answer = AsyncMock(side_effect=send)
+    asyncio.run(tracker.reply(src, "Next menu", reply_markup=menu()))
+    assert events == [("collapse", 10, None), ("reply", "Next menu")]
     src.edit_text.assert_not_awaited()
-    src.answer.assert_awaited_once()
-    src.bot.edit_message_reply_markup.assert_awaited_once_with(chat_id=123, message_id=20, reply_markup=None)
-    assert tracker.latest[123] == 21 and 123 in tracker.screens
+    src.delete.assert_not_awaited()
+    assert tracker.latest[123] == 11
 
 
-def test_old_navigation_does_not_edit_history():
+def test_cleanup_error_does_not_prevent_next_reply():
     tracker = KeyboardTracker()
-    tracker.remember(123, 30, True)
-    src = source(123, [message(123, 31)], mid=10, markup=menu())
-    src.text = "Old menu"
-    src.edit_text = AsyncMock()
-    asyncio.run(tracker.navigate(src, "Main menu", reply_markup=menu()))
-    src.edit_text.assert_not_awaited()
-    assert {c.kwargs["message_id"] for c in src.bot.edit_message_reply_markup.await_args_list} == {10, 30}
-    assert tracker.latest[123] == 31
-
-
-def test_unchanged_menu_does_not_duplicate():
-    tracker = KeyboardTracker()
-    tracker.remember(123, 10, True)
-    src = source(123, [], mid=10, markup=menu())
-    src.text = "Same"
-    src.edit_text = AsyncMock(side_effect=TelegramBadRequest(
-        method=EditMessageText(text="Same", chat_id=123, message_id=10),
-        message="Bad Request: message is not modified"))
-    asyncio.run(tracker.navigate(src, "Same", reply_markup=menu()))
-    src.answer.assert_not_awaited()
-    assert tracker.latest[123] == 10
-
-
-def test_failed_edit_replies_fresh():
-    tracker = KeyboardTracker()
-    tracker.remember(123, 10, True)
     src = source(123, [message(123, 11)], mid=10, markup=menu())
-    src.text = "Old"
-    src.edit_text = AsyncMock(side_effect=TelegramBadRequest(
-        method=EditMessageText(text="New", chat_id=123, message_id=10),
+    src.bot.edit_message_reply_markup = AsyncMock(side_effect=TelegramBadRequest(
+        method=EditMessageReplyMarkup(chat_id=123, message_id=10),
         message="Bad Request: message to edit not found"))
-    asyncio.run(tracker.navigate(src, "New", reply_markup=menu()))
+    asyncio.run(tracker.reply(src, "Next menu", reply_markup=menu()))
     src.answer.assert_awaited_once()
     assert tracker.latest[123] == 11

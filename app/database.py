@@ -41,11 +41,14 @@ class Store:
             "$setOnInsert": {"first_seen": now(), "blocked": False, "subscribed": False}}, upsert=True)
 
     def get_keyboard(self, uid):
-        user = self.db.users.find_one({"_id": uid}, {"last_keyboard_message_id": 1, "last_keyboard_menu_screen": 1}) or {}
-        return user.get("last_keyboard_message_id"), bool(user.get("last_keyboard_menu_screen", False))
+        user = self.db.users.find_one({"_id": uid}, {"last_keyboard_message_id": 1}) or {}
+        return user.get("last_keyboard_message_id")
 
-    def set_keyboard(self, uid, message_id, menu_screen=False):
-        update = {"$unset": {"last_keyboard_message_id": "", "last_keyboard_menu_screen": ""}} if message_id is None else {"$set": {"last_keyboard_message_id": message_id, "last_keyboard_menu_screen": menu_screen}}
+    def set_keyboard(self, uid, message_id):
+        if message_id is None:
+            update = {"$unset": {"last_keyboard_message_id": "", "last_keyboard_menu_screen": ""}}
+        else:
+            update = {"$set": {"last_keyboard_message_id": message_id}, "$unset": {"last_keyboard_menu_screen": ""}}
         self.db.users.update_one({"_id": uid}, update)
 
     def policy(self):

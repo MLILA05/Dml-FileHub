@@ -2,6 +2,12 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (animated keyboard collapse)
+
+- Owner clarified that all prior messages must remain visible; only buttons should disappear with Telegram's native transition. Removed in-place message text edits from navigation. Known inline keyboards are cleared via editMessageReplyMarkup before a new reply, with a 200 ms transition interval. No chat messages or documents are deleted.
+- If sending fails, restore known markup where possible. Unknown persisted keyboard markup is safely cleared after a new reply succeeds. MongoDB retains only latest keyboard message ID; obsolete screen flags are cleared during updates. Telegram client controls the actual animation, so identical animation on all clients cannot be guaranteed.
+- Reworked keyboard tests for call ordering, preserved text, recovery and failed cleanup. Local pytest/aiogram unavailable; syntax check only. Verify actual Telegram animation on owner VPS after restart. No credentials modified.
+
 ## [Unreleased] - 2026-12-22 (hybrid conversation navigation)
 
 - Owner reference video shows current navigation panels changing in place while actions create fresh replies. Implemented hybrid private-chat navigation: edit only the latest tracked menu screen, append a new message for older menus, uploads, cancellations, conversions and admin state changes. Result messages and documents stay intact; obsolete buttons are removed on successful fresh delivery.
