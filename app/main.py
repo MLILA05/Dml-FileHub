@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 
 from app.config import settings
 from app.database import store
+from app.callbacks import acknowledge
 from app.admin import router as admin_router, AccessMiddleware, is_admin
 from app.sessions import FileRef, Session, SessionStore
 from app.processing import ProcessingError, sniff, pdf_merge, pdf_rotate, pdf_split, image_convert, pdf_extract_text, file_details, safe_filename, pdf_compress, pdf_to_docx, pdf_to_images
@@ -176,13 +177,14 @@ async def cancel(message: Message):
 @router.callback_query(F.data.startswith("home:"))
 async def navigate_home(callback: CallbackQuery):
     if not callback.from_user or not isinstance(callback.message, Message) or callback.message.chat.type != "private" or callback.message.chat.id != callback.from_user.id:
-        await callback.answer("Use a private chat with the bot.", show_alert=True)
+        await acknowledge(callback, "Use a private chat with the bot.", show_alert=True)
         return
     action = (callback.data or "").partition(":")[2]
     if action not in HOME_TEXT and action not in {"menu", "again", "cancel", "account"}:
-        await callback.answer("Option unavailable.", show_alert=True)
+        await acknowledge(callback, "Option unavailable.", show_alert=True)
         return
-    await callback.answer()
+    if not await acknowledge(callback):
+        return
     # Send a new reply so navigation stays near the latest messages.
     if action == "menu":
         await callback.message.answer(WELCOME_TEXT, reply_markup=home_menu())
@@ -301,65 +303,78 @@ async def _deliver(message: Message, content: bytes, filename: str):
 @router.callback_query(F.data.startswith("tool:"))
 async def handle_tool(callback: CallbackQuery):
     if not callback.from_user or not isinstance(callback.message, Message) or callback.message.chat.type != "private" or callback.message.chat.id != callback.from_user.id:
-        await callback.answer("Use a private chat with the bot.", show_alert=True)
+        await acknowledge(callback, "Use a private chat with the bot.", show_alert=True)
         return
     uid = callback.from_user.id
     state = uploads.get(uid)
     parts = (callback.data or "").split(":")
     if len(parts) != 3 or not state or not secrets.compare_digest(parts[1], state.nonce):
-        await callback.answer("This file session expired. Upload your file again.", show_alert=True)
+        await acknowledge(callback, "This file session expired. Upload your file again.", show_alert=True)
         return
     action = parts[2]
     if action == "cancel":
+        if not await acknowledge(callback, "Cancelled."):
+            return
+        if uploads.get(uid) is not state:
+            return
         uploads.remove(uid, state)
-        await callback.answer("Cancelled.")
         await retire_tool_menu(callback.message)
         await callback.message.answer("Current operation cancelled.", reply_markup=home_menu())
         return
     if action == "rename":
         if state.waiting or state.renaming:
-            await callback.answer("Complete or cancel the pending operation first.", show_alert=True)
+            await acknowledge(callback, "Complete or cancel the pending operation first.", show_alert=True)
+            return
+        if not await acknowledge(callback):
+            return
+        if uploads.get(uid) is not state or state.waiting or state.renaming:
             return
         state.renaming = True
         state.touch()
-        await callback.answer()
         await retire_tool_menu(callback.message)
         await callback.message.answer("Enter a new filename (without its extension), or /cancel.")
         return
     if action == "merge":
         if state.source.kind != "pdf" or state.waiting or state.renaming:
-            await callback.answer("Merge already started or PDF required.", show_alert=True)
+            await acknowledge(callback, "Merge already started or PDF required.", show_alert=True)
+            return
+        if not await acknowledge(callback):
+            return
+        if uploads.get(uid) is not state or state.waiting or state.renaming:
             return
         state.merge = [state.source]
         state.waiting = True
         state.touch()
-        await callback.answer()
         await retire_tool_menu(callback.message)
         await callback.message.answer("Send the next PDF (up to 5 total), then tap Finish Merge.", reply_markup=merge_menu(state.nonce))
         return
     if action == "finish" and (not state.waiting or len(state.merge) < 2):
-        await callback.answer("Send at least one more PDF.", show_alert=True)
+        await acknowledge(callback, "Send at least one more PDF.", show_alert=True)
         return
     valid_actions = {"rotate", "split", "text", "finish", "compress", "docx", "images"} if state.source.kind == "pdf" else {"jpg", "png", "webp", "pdf"}
     if action not in valid_actions or state.renaming or (state.waiting and action != "finish"):
-        await callback.answer("Operation unavailable.", show_alert=True)
+        await acknowledge(callback, "Operation unavailable.", show_alert=True)
         return
     if sem.locked():
-        await callback.answer("The service is busy. Please retry shortly.", show_alert=True)
+        await acknowledge(callback, "The service is busy. Please retry shortly.", show_alert=True)
         return
     # Acquire before first await so a duplicate callback cannot start another job.
     await sem.acquire()
     started = success = False
     try:
-        if not await quota_allowed(uid):
-            await callback.answer("Daily usage limit reached or quota unavailable.", show_alert=True)
+        if not await acknowledge(callback, "Checking operation…"):
             return
         if uploads.get(uid) is not state:
-            await callback.answer("File session expired.", show_alert=True)
+            await callback.message.answer("File session expired. Send your file again.")
+            return
+        if not await quota_allowed(uid):
+            await callback.message.answer("Daily usage limit reached or quota unavailable.")
+            return
+        if uploads.get(uid) is not state:
+            await callback.message.answer("File session expired. Send your file again.")
             return
         uploads.remove(uid, state)
         started = True
-        await callback.answer("Processing...")
         await retire_tool_menu(callback.message)
         await callback.message.answer("⏳ Processing your file…")
         source_size = sum(ref.size for ref in state.merge) if action == "finish" else state.source.size

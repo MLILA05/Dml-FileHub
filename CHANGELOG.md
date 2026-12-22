@@ -2,6 +2,13 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (expired Telegram callbacks)
+
+- Owner VPS reported 28 tests passed with 3 warnings and successful polling startup. An old callback produced TelegramBadRequest (query is too old / invalid query ID).
+- Added centralized acknowledgment for home, tool, admin and access middleware callbacks. Ignore only Telegram's expired/invalid query errors; unexpected errors still propagate. Failed acknowledgment stops navigation, admin actions, conversion quota reservation and file-session mutation. Existing pending Telegram messages are not dropped.
+- Added regression tests for expired navigation, cancel, rename, merge, conversion and maintenance callbacks, and unrelated API errors. Full new test suite remains pending on VPS (local runtime missing aiogram and pytest).
+- Known limitation: sequential polling can delay callbacks behind long-running jobs. Tap a fresh button or /menu if a callback times out. Durable background work remains pending.
+
 ## [Unreleased] - 2026-12-22 (expanded PDF tools and MongoDB admin)
 
 - Owner approved existing MongoDB Atlas and confirmed personal Telegram owner ID. Configure ADMIN_IDS and MONGODB_URI privately in VPS .env; no actual credentials or owner identifier committed. Database startup verifies connection when configured; no live Atlas connection yet verified.

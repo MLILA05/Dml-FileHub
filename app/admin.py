@@ -9,6 +9,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.exceptions import TelegramAPIError
 from app.config import settings
 from app.database import store
+from app.callbacks import acknowledge
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -35,7 +36,7 @@ class AccessMiddleware(BaseMiddleware):
             blocked = maintenance = False
             if not is_admin(user.id):
                 if isinstance(event, CallbackQuery):
-                    await event.answer("Service temporarily unavailable.", show_alert=True)
+                    await acknowledge(event, "Service temporarily unavailable.", show_alert=True)
                 else:
                     await event.answer("Service temporarily unavailable.")
                 return
@@ -44,7 +45,7 @@ class AccessMiddleware(BaseMiddleware):
                 return await handler(event, data)
             reason = "Access is restricted." if blocked else "Dml FileHub is under maintenance."
             if isinstance(event, CallbackQuery):
-                await event.answer(reason, show_alert=True)
+                await acknowledge(event, reason, show_alert=True)
             else:
                 await event.answer(reason)
             return
@@ -162,12 +163,13 @@ async def broadcast(message: Message, command: CommandObject):
 @router.callback_query(F.data.startswith("admin:"))
 async def admin_action(callback: CallbackQuery):
     if not callback.from_user or not isinstance(callback.message, Message) or callback.message.chat.type != "private" or callback.message.chat.id != callback.from_user.id or not is_admin(callback.from_user.id):
-        await callback.answer("Owner access required.", show_alert=True)
+        await acknowledge(callback, "Owner access required.", show_alert=True)
         return
     if not store.enabled:
-        await callback.answer("Database unavailable.", show_alert=True)
+        await acknowledge(callback, "Database unavailable.", show_alert=True)
         return
-    await callback.answer()
+    if not await acknowledge(callback):
+        return
     message = callback.message
     action = (callback.data or "").partition(":")[2]
     back = keyboard([("⬅ Admin panel", "panel")])

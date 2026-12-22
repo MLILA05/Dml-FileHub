@@ -18,6 +18,7 @@
 - [x] Local health and session tests
 - [ ] Verify MongoDB Atlas user/job metadata and admin controls on VPS (file sessions remain in memory)
 - [ ] Verify atomic UTC daily quotas on Atlas
+- [ ] Verify expired Telegram callbacks are ignored without consuming quota or changing state
 - [ ] Job lifecycle with recovery and idempotency
 - [ ] Better file-type detection and actual PDF complexity bounds
 - [ ] English and Swahili localization
