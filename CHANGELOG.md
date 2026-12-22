@@ -2,6 +2,13 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (Telegram welcome navigation)
+
+- Owner screenshot confirms the live bot responds to /start, but the old response lacks inline buttons. Several replies are visible; the screenshot alone does not establish the cause or whether replay protection is needed for those replies.
+- Added a real inline home menu with Upload a file, PDF tools, Image tools, Help, Privacy and Cancel operation. Category pages explain implemented operations; the attachment button instructs the user how to send files because bots cannot open the native attachment picker. Back navigation and private-chat/owner checks are included; existing file conversion menus are unchanged.
+- Added nine parameterized/individual menu tests; corrected the legacy webhook health test to explicitly choose webhook mode even when .env sets polling. Baseline on owner VPS was 9 passed before the polling update; current environment lacks pytest and aiogram, so post-change runtime tests and live button verification are pending.
+- Next: stop the running VPS process, pull main, run tests, restart polling, check /start and real file conversion, verify /health and configure process supervision. No credentials committed or paid resources created.
+
 ## [Unreleased] - 2026-12-22 (VPS long polling)
 
 - Owner verified Python 3.12.3, Git 2.43.0, approximately 979 MiB RAM and 24 GB available storage. VPS baseline: 9 tests passed, one Starlette deprecation warning (owner-reported terminal output).

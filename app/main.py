@@ -56,27 +56,87 @@ def merge_menu(nonce: str):
     kb.adjust(2)
     return kb.as_markup()
 
+WELCOME_TEXT = (
+    "👋 Welcome to Dml FileHub!\n\n"
+    "Convert and manage your PDFs and images right here in Telegram.\n\n"
+    "Choose a tool below or send a file to get started."
+)
+
+HOME_TEXT = {
+    "upload": "📎 Send a PDF, JPG, PNG or WebP using Telegram's paperclip or attachment menu. I'll detect the format and show the available actions.",
+    "pdf": "📄 PDF tools\n\n• Merge PDFs\n• Rotate 90°\n• Split pages (up to 10)\n• Extract selectable text\n\nSend a PDF to choose an operation.",
+    "image": "🖼 Image tools\n\n• Convert to JPG, PNG or WebP\n• Convert image to PDF\n\nSend an image to choose an operation.",
+    "help": "Send a PDF or image as a document (or a Telegram photo). Choose an action from the buttons. For PDF merge, send more PDFs (up to 5 total), then tap Finish Merge.",
+    "privacy": "🔒 Temporary Telegram file references expire for use after five minutes of inactivity. File content is downloaded for validation and conversion, not stored in session history. Telegram may retain copies under its own policies. Do not upload highly sensitive files to a service you have not independently assessed.",
+}
+
+
+def home_menu():
+    kb = InlineKeyboardBuilder()
+    for label, action in (
+        ("📎 Upload a file", "upload"),
+        ("📄 PDF tools", "pdf"),
+        ("🖼 Image tools", "image"),
+        ("❓ Help", "help"),
+        ("🔒 Privacy", "privacy"),
+        ("✖ Cancel operation", "cancel"),
+    ):
+        kb.button(text=label, callback_data=f"home:{action}")
+    kb.adjust(1, 2, 2, 1)
+    return kb.as_markup()
+
+
+def back_menu():
+    kb = InlineKeyboardBuilder()
+    kb.button(text="⬅ Main menu", callback_data="home:menu")
+    return kb.as_markup()
+
+
 @router.message(Command("start"))
 async def start(message: Message):
-    await message.answer("👋 Welcome to Dml FileHub!\n\nSend a PDF, JPG, PNG or WebP file. I'll show you the available actions.\n\nCommands: /tools /help /privacy /cancel")
+    await message.answer(WELCOME_TEXT, reply_markup=home_menu())
+
 
 @router.message(Command("tools"))
 async def tools(message: Message):
-    await message.answer("📄 PDF: merge, rotate, split (up to 10 pages), extract selectable text.\n🖼 Images: convert to JPG, PNG, WebP or PDF.\n\nOther tools are planned, not yet available.")
+    await message.answer("Choose a file tool:", reply_markup=home_menu())
+
 
 @router.message(Command("help"))
 async def help_command(message: Message):
-    await message.answer("Send a PDF or image as a document (or a Telegram photo). Choose an action from the buttons. For PDF merge, send more PDFs (up to 5 total), then tap Finish Merge.")
+    await message.answer(HOME_TEXT["help"], reply_markup=back_menu())
+
 
 @router.message(Command("privacy"))
 async def privacy(message: Message):
-    await message.answer("🔒 Temporary Telegram file references expire for use after five minutes of inactivity. File content is downloaded for validation and conversion, not stored in session history. Telegram may retain copies under its own policies. Do not upload highly sensitive files to a service you have not independently assessed.")
+    await message.answer(HOME_TEXT["privacy"], reply_markup=back_menu())
+
 
 @router.message(Command("cancel"))
 async def cancel(message: Message):
     if message.from_user:
         uploads.remove(message.from_user.id)
-    await message.answer("Current operation cancelled.")
+    await message.answer("Current operation cancelled.", reply_markup=home_menu())
+
+
+@router.callback_query(F.data.startswith("home:"))
+async def navigate_home(callback: CallbackQuery):
+    if not callback.from_user or not isinstance(callback.message, Message) or callback.message.chat.type != "private" or callback.message.chat.id != callback.from_user.id:
+        await callback.answer("Use a private chat with the bot.", show_alert=True)
+        return
+    action = (callback.data or "").partition(":")[2]
+    if action not in HOME_TEXT and action not in {"menu", "cancel"}:
+        await callback.answer("Option unavailable.", show_alert=True)
+        return
+    await callback.answer()
+    if action == "menu":
+        await callback.message.edit_text(WELCOME_TEXT, reply_markup=home_menu())
+    elif action == "cancel":
+        uploads.remove(callback.from_user.id)
+        await callback.message.edit_text("Current operation cancelled.\n\n" + WELCOME_TEXT, reply_markup=home_menu())
+    else:
+        await callback.message.edit_text(HOME_TEXT[action], reply_markup=back_menu())
+
 
 async def _download(file_id: str, reported: int = 0) -> bytes:
     if bot is None:
