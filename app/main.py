@@ -225,15 +225,43 @@ async def run_conversion(fn, *args):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global bot
-    if settings.bot_token:
-        bot = Bot(token=settings.bot_token)
-        if settings.webhook_base_url and settings.webhook_secret:
-            await bot.set_webhook(settings.webhook_base_url + "/telegram/webhook", secret_token=settings.webhook_secret, allowed_updates=dispatcher.resolve_used_update_types())
-    else:
-        logger.warning("BOT_TOKEN missing: health endpoint available, Telegram bot disabled.")
+    polling_task = None
+    app.state.polling_task = None
+    if settings.bot_mode not in {"webhook", "polling"}:
+        raise ValueError("BOT_MODE must be webhook or polling.")
+    if settings.bot_mode == "polling" and not settings.bot_token:
+        raise ValueError("BOT_TOKEN is required in polling mode.")
     try:
+        if settings.bot_token:
+            bot = Bot(token=settings.bot_token)
+            if settings.bot_mode == "polling":
+                # Only one transport per token; preserve unprocessed updates.
+                await bot.get_me()
+                await bot.delete_webhook(drop_pending_updates=False)
+                polling_task = asyncio.create_task(dispatcher.start_polling(
+                    bot, handle_signals=False, close_bot_session=False,
+                    handle_as_tasks=False, allowed_updates=dispatcher.resolve_used_update_types(),
+                ))
+                app.state.polling_task = polling_task
+            elif settings.webhook_base_url and settings.webhook_secret:
+                await bot.set_webhook(settings.webhook_base_url + "/telegram/webhook", secret_token=settings.webhook_secret, allowed_updates=dispatcher.resolve_used_update_types())
+        else:
+            logger.warning("BOT_TOKEN missing: health endpoint available, Telegram bot disabled.")
         yield
     finally:
+        if polling_task is not None:
+            if not polling_task.done():
+                try:
+                    await dispatcher.stop_polling()
+                except RuntimeError:
+                    polling_task.cancel()
+            try:
+                await polling_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.error("Telegram polling stopped unexpectedly.")
+        app.state.polling_task = None
         uploads.clear()
         if bot:
             await bot.session.close()
@@ -242,12 +270,17 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Dml FileHub", lifespan=lifespan)
 
 @app.get("/health")
-async def health():
+async def health(request: Request):
+    if settings.bot_mode == "polling":
+        task = getattr(request.app.state, "polling_task", None)
+        if task is None or task.done():
+            raise HTTPException(503, "Telegram polling is not running.")
+        return {"status": "ok", "service": "Dml FileHub", "stage": "alpha", "mode": "polling"}
     return {"status": "ok", "service": "Dml FileHub", "stage": "alpha"}
 
 @app.post("/telegram/webhook")
 async def webhook(request: Request):
-    if not settings.bot_token or not settings.webhook_secret or bot is None:
+    if settings.bot_mode != "webhook" or not settings.bot_token or not settings.webhook_secret or bot is None:
         raise HTTPException(503, "Telegram bot is not configured.")
     supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
     if not secrets.compare_digest(supplied, settings.webhook_secret):

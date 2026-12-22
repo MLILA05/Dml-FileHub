@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Settings:
+    bot_mode: str = os.getenv("BOT_MODE", "webhook").strip().lower()
     bot_token: str = os.getenv("BOT_TOKEN", "")
     webhook_base_url: str = os.getenv("WEBHOOK_BASE_URL", "").rstrip("/")
     webhook_secret: str = os.getenv("WEBHOOK_SECRET", "")

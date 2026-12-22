@@ -8,7 +8,8 @@
 - [x] PDF merge, rotate and limited split
 - [x] Image to JPG/PNG/WebP and PDF
 - [ ] Live Telegram testing with real credentials
-- [ ] Render Free deploy and health verification (deferred by owner)
+- [ ] VPS long-polling deployment and health verification (owner selected VPS instead of Render)
+- [ ] Verify polling startup/shutdown, bot commands and supervisor restart
 
 ## Phase 2 — Reliability
 - [x] Reference-only bounded sessions, expiry and stale-button protection

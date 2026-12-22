@@ -2,6 +2,13 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (VPS long polling)
+
+- Owner verified Python 3.12.3, Git 2.43.0, approximately 979 MiB RAM and 24 GB available storage. VPS baseline: 9 tests passed, one Starlette deprecation warning (owner-reported terminal output).
+- Added explicit BOT_MODE=polling, preserving default webhook mode. Polling uses a single sequential dispatcher, deletes a prior webhook without dropping pending updates, rejects inbound webhook requests, reports polling-task availability at /health and closes the Telegram session during shutdown.
+- Added mocked startup/shutdown and missing-token tests, and VPS startup instructions. Post-change tests and live polling must be run on the VPS; local runtime lacks aiogram and pytest. Health is a task-liveness check only, not evidence of Telegram delivery. No secrets committed.
+- Next: pull main on the VPS, run tests, configure a private .env, start on loopback, verify /health and /start, then select an available process supervisor. MongoDB remains pending; no paid infrastructure created.
+
 ## [Unreleased] - 2026-12-22 (VPS deployment pivot)
 
 - Owner explicitly chose their existing VPS instead of Render; no new paid infrastructure is authorized.

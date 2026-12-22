@@ -12,7 +12,7 @@
 ## Product contract
 - Brand is **Dml**, not DML. Name is Dml FileHub.
 - V1 is Telegram bot only (no website, no Mini App).
-- Hosting must stay Render **Free**, unless the owner explicitly approves payment.
+- Hosting: use the owner's existing VPS; Render Free is a fallback only. No new paid resources unless the owner explicitly approves payment.
 - Global target: English and Swahili eventually.
 - Show only genuinely implemented operations in the Telegram UI.
 - Protect user files: private chat only, format checks, size limits, unique job folders, cleanup, callback ownership, bounded processing.
@@ -30,7 +30,7 @@
 - Test with real small fixtures and security edge cases.
 - Protect all personal data and avoid storing raw file content in MongoDB.
 - Do not start paid infrastructure, or deploy real secrets without explicit review.
-- Before changing deployment, verify current Render Free plan and existing service status.
+- Before changing deployment, verify the existing VPS process and avoid duplicate bot instances. If using Render, verify the Free plan and existing service status.
 
 ## Handoff
 At the end of each session: update CHANGELOG.md, ROADMAP.md, explain what's working vs unimplemented, and provide exact commands for the next AI.

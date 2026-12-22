@@ -1,6 +1,6 @@
 # Dml FileHub
 
-Telegram-first smart file assistant. Built with Python, aiogram 3, FastAPI, and a privacy-first processing pipeline. Designed for Render Free, with honest limits.
+Telegram-first smart file assistant. Built with Python, aiogram 3, FastAPI, and a privacy-first processing pipeline. Supports the owner's existing VPS and Render Free, with honest limits.
 
 ## Current stage
 **Foundation / alpha.** Implemented: webhook receiver, welcome/help/tools/privacy commands, PDF and image upload detection, safe temporary download, PDF merge using an interactive multi-file workflow, PDF splitting into single pages (maximum 10 pages), PDF rotation, image conversion to JPG/PNG/WebP, image-to-PDF conversion, selectable PDF text extraction, bounded file downloads and reference-only sessions.
@@ -22,6 +22,27 @@ Not yet implemented: Word conversion, video, audio, OCR, ZIP, admin analytics, d
 
 Render: deploy a **Free** Python web service. Add BOT_TOKEN, WEBHOOK_BASE_URL, WEBHOOK_SECRET in Render environment variables, then deploy. The service sleeps when idle; it is not appropriate for heavy media conversions or reliable sustained background jobs.
 
+## VPS start (long polling)
+
+Use a single process per bot token. Stop any existing bot instance before switching modes. Polling removes an existing Telegram webhook without dropping pending updates; no domain or inbound public port is required.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+chmod 600 .env
+```
+
+Edit the local `.env`: set `BOT_MODE=polling` and provide your Telegram bot token. Leave both webhook variables blank. Do not commit the actual file. Then:
+
+```bash
+python -m pytest -q
+python -m uvicorn app.main:app --host 127.0.0.1 --port 10000
+```
+
+From a separate terminal on the VPS, run `curl -fsS http://127.0.0.1:10000/health`. Polling health checks whether the task is active, not whether Telegram has delivered a message. Test /start and a small file through the Telegram client. Use an available process supervisor for durable restart; a supervisor configuration depends on the VPS environment.
+
 ### Commands
 `/start`, `/help`, `/tools`, `/privacy`, `/cancel`. Attach a PDF or image in a private chat to get applicable conversion options. PDF merge: attach the first PDF, choose Merge, send a second PDF, then tap Finish Merge. Merge state stores only Telegram file references (not raw files), expires after five minutes of inactivity, and is lost on restart. Each merge is capped at five PDFs and 20 MB combined by default.
 
@@ -32,4 +53,4 @@ Raw file data is held in memory only during validation and conversion; waiting s
 20 MB upload (configured); 10-page splitting; 1 concurrent processing job per instance; 120-second soft conversion timeout (threads cannot be terminated and capacity remains occupied until they finish); current Telegram hosted Bot API download limitations also apply. Initial single-instance in-memory state is not durable.
 
 ### Deployment warning
-The bot will not process Telegram requests without a valid BOT_TOKEN and WEBHOOK_SECRET. Do not commit tokens, Render keys, or MongoDB credentials. Review AGENTS.md before continuing.
+The bot will not process Telegram requests without a valid BOT_TOKEN. Webhook mode additionally requires WEBHOOK_SECRET and public HTTPS. Do not commit tokens, Render keys, or MongoDB credentials. Review AGENTS.md before continuing.
