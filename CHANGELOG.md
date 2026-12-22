@@ -2,6 +2,13 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (Telegram reply and conversion flow)
+
+- Owner videos confirm the initial menu buttons and image-to-PDF delivery work, but navigating older menu messages in place is awkward and completed conversions lack action buttons.
+- Changed home callbacks to send new messages at the bottom, preserving earlier message text. Added a completion/recovery keyboard with Send again, Main menu and Cancel. Consumed conversion keyboards are cleared where possible; pending operation cancellation is explicit and does not terminate already-running conversion threads.
+- Added a Cancel button to the selection keyboard, /menu command, and best-effort private-chat Telegram command registration. Existing file operations and session checks are preserved; send again prompts a new upload and clears the current user's pending selection.
+- Updated menu and polling tests, including fresh replies without edits and the success keyboard. Local test execution still lacks pytest and aiogram; syntax verification only. Verify behavior on the VPS after pulling and restarting. No credentials or paid resources added.
+
 ## [Unreleased] - 2026-12-22 (Telegram welcome navigation)
 
 - Owner screenshot confirms the live bot responds to /start, but the old response lacks inline buttons. Several replies are visible; the screenshot alone does not establish the cause or whether replay protection is needed for those replies.

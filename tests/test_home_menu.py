@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from aiogram.types import Chat, Message
-from app.main import HOME_TEXT, WELCOME_TEXT, start, navigate_home, uploads
+from app.main import HOME_TEXT, WELCOME_TEXT, start, navigate_home, uploads, result_menu, handle_tool
 from app.sessions import FileRef, Session
 
 
@@ -30,17 +30,20 @@ def test_start_has_real_inline_buttons():
 
 @pytest.mark.parametrize("action", ["upload", "pdf", "image", "help", "privacy", "menu"])
 def test_home_navigation(monkeypatch, action):
+    answer = AsyncMock()
     edit = AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
     monkeypatch.setattr(Message, "edit_text", edit)
     callback = make_callback(action)
     asyncio.run(navigate_home(callback))
     callback.answer.assert_awaited_once()
-    assert edit.call_args.args[0] == (WELCOME_TEXT if action == "menu" else HOME_TEXT[action])
-    assert edit.call_args.kwargs["reply_markup"].inline_keyboard
+    assert answer.call_args.args[0] == (WELCOME_TEXT if action == "menu" else HOME_TEXT[action])
+    assert answer.call_args.kwargs["reply_markup"].inline_keyboard
+    edit.assert_not_awaited()
 
 
 def test_home_cancel_only_removes_own_session(monkeypatch):
-    monkeypatch.setattr(Message, "edit_text", AsyncMock())
+    monkeypatch.setattr(Message, "answer", AsyncMock())
     uploads.put(123, Session(FileRef("one", 12, "pdf")))
     uploads.put(456, Session(FileRef("two", 12, "pdf")))
     try:
@@ -52,9 +55,48 @@ def test_home_cancel_only_removes_own_session(monkeypatch):
 
 
 def test_home_rejects_other_chat(monkeypatch):
-    edit = AsyncMock()
-    monkeypatch.setattr(Message, "edit_text", edit)
+    answer = AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
     callback = make_callback("cancel", chat_id=456)
     asyncio.run(navigate_home(callback))
     assert callback.answer.call_args.kwargs["show_alert"] is True
-    edit.assert_not_awaited()
+    answer.assert_not_awaited()
+
+
+def test_result_menu_and_send_again(monkeypatch):
+    buttons = [b.callback_data for row in result_menu().inline_keyboard for b in row]
+    assert buttons == ["home:again", "home:menu", "home:cancel"]
+    answer = AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+    uploads.put(123, Session(FileRef("old", 12, "pdf")))
+    try:
+        asyncio.run(navigate_home(make_callback("again")))
+        assert uploads.get(123) is None
+        assert answer.call_args.args[0] == HOME_TEXT["upload"]
+    finally:
+        uploads.clear()
+
+
+def test_conversion_delivers_file_then_completion_menu(monkeypatch):
+    answer = AsyncMock()
+    retire = AsyncMock()
+    deliver = AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+    monkeypatch.setattr(Message, "edit_reply_markup", retire)
+    monkeypatch.setattr("app.main._read_ref", AsyncMock(return_value=b"image"))
+    monkeypatch.setattr("app.main.run_conversion", AsyncMock(return_value=(b"pdf", "pdf")))
+    monkeypatch.setattr("app.main._deliver", deliver)
+    state = Session(FileRef("image", 5, "image"))
+    uploads.put(123, state)
+    callback = make_callback("unused")
+    callback.data = f"tool:{state.nonce}:pdf"
+    try:
+        asyncio.run(handle_tool(callback))
+        deliver.assert_awaited_once()
+        retire.assert_awaited_once_with(reply_markup=None)
+        assert "Conversion complete" in answer.call_args.args[0]
+        buttons = [b.callback_data for row in answer.call_args.kwargs["reply_markup"].inline_keyboard for b in row]
+        assert buttons == ["home:again", "home:menu", "home:cancel"]
+        assert uploads.get(123) is None
+    finally:
+        uploads.clear()

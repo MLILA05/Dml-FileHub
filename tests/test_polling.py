@@ -9,6 +9,7 @@ from app import main
 def test_polling_transport_and_shutdown(monkeypatch):
     fake_bot = Mock()
     fake_bot.get_me = AsyncMock()
+    fake_bot.set_my_commands = AsyncMock()
     fake_bot.delete_webhook = AsyncMock()
     fake_bot.session.close = AsyncMock()
     fake_dispatcher = Mock()
@@ -31,6 +32,7 @@ def test_polling_transport_and_shutdown(monkeypatch):
         assert client.get("/health").json()["mode"] == "polling"
         assert client.post("/telegram/webhook", json={}).status_code == 503
         fake_bot.get_me.assert_awaited_once()
+        fake_bot.set_my_commands.assert_awaited_once()
         fake_bot.delete_webhook.assert_awaited_once_with(drop_pending_updates=False)
         fake_dispatcher.start_polling.assert_awaited_once()
         assert fake_dispatcher.start_polling.call_args.kwargs["handle_as_tasks"] is False

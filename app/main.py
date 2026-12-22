@@ -9,7 +9,8 @@ from typing import Optional
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, Message, Update, BufferedInputFile
+from aiogram.exceptions import TelegramAPIError
+from aiogram.types import BotCommand, BotCommandScopeAllPrivateChats, CallbackQuery, Message, Update, BufferedInputFile
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from fastapi import FastAPI, HTTPException, Request
 
@@ -46,7 +47,8 @@ def menu(kind: str, nonce: str):
     )
     for text, action in options:
         kb.button(text=text, callback_data=f"tool:{nonce}:{action}")
-    kb.adjust(2)
+    kb.button(text="✖ Cancel", callback_data=f"tool:{nonce}:cancel")
+    kb.adjust(2, 2, 1)
     return kb.as_markup()
 
 def merge_menu(nonce: str):
@@ -92,7 +94,41 @@ def back_menu():
     return kb.as_markup()
 
 
-@router.message(Command("start"))
+def result_menu():
+    kb = InlineKeyboardBuilder()
+    kb.button(text="📎 Send again", callback_data="home:again")
+    kb.button(text="🏠 Main menu", callback_data="home:menu")
+    kb.button(text="✖ Cancel", callback_data="home:cancel")
+    kb.adjust(2, 1)
+    return kb.as_markup()
+
+
+async def retire_tool_menu(message: Message):
+    # Remove consumed action buttons without changing the original message text.
+    try:
+        await message.edit_reply_markup(reply_markup=None)
+    except TelegramAPIError:
+        logger.info("Could not clear an old tool keyboard.")
+
+
+async def register_commands(active_bot: Bot):
+    try:
+        await active_bot.set_my_commands(
+            [
+                BotCommand(command="start", description="Open Dml FileHub"),
+                BotCommand(command="menu", description="Main menu"),
+                BotCommand(command="tools", description="Browse file tools"),
+                BotCommand(command="help", description="How to use the bot"),
+                BotCommand(command="privacy", description="File privacy"),
+                BotCommand(command="cancel", description="Cancel pending operation"),
+            ],
+            scope=BotCommandScopeAllPrivateChats(),
+        )
+    except TelegramAPIError:
+        logger.warning("Could not register the Telegram command menu.")
+
+
+@router.message(Command("start", "menu"))
 async def start(message: Message):
     await message.answer(WELCOME_TEXT, reply_markup=home_menu())
 
@@ -114,9 +150,13 @@ async def privacy(message: Message):
 
 @router.message(Command("cancel"))
 async def cancel(message: Message):
-    if message.from_user:
-        uploads.remove(message.from_user.id)
-    await message.answer("Current operation cancelled.", reply_markup=home_menu())
+    pending = message.from_user and uploads.get(message.from_user.id)
+    if pending:
+        uploads.remove(message.from_user.id, pending)
+    await message.answer(
+        "Current operation cancelled." if pending else "No pending operation to cancel.",
+        reply_markup=home_menu(),
+    )
 
 
 @router.callback_query(F.data.startswith("home:"))
@@ -125,17 +165,26 @@ async def navigate_home(callback: CallbackQuery):
         await callback.answer("Use a private chat with the bot.", show_alert=True)
         return
     action = (callback.data or "").partition(":")[2]
-    if action not in HOME_TEXT and action not in {"menu", "cancel"}:
+    if action not in HOME_TEXT and action not in {"menu", "again", "cancel"}:
         await callback.answer("Option unavailable.", show_alert=True)
         return
     await callback.answer()
+    # Send a new reply so navigation stays near the latest messages.
     if action == "menu":
-        await callback.message.edit_text(WELCOME_TEXT, reply_markup=home_menu())
+        await callback.message.answer(WELCOME_TEXT, reply_markup=home_menu())
     elif action == "cancel":
+        pending = uploads.get(callback.from_user.id)
+        if pending:
+            uploads.remove(callback.from_user.id, pending)
+        await callback.message.answer(
+            "Current operation cancelled." if pending else "No pending operation to cancel.",
+            reply_markup=home_menu(),
+        )
+    elif action == "again":
         uploads.remove(callback.from_user.id)
-        await callback.message.edit_text("Current operation cancelled.\n\n" + WELCOME_TEXT, reply_markup=home_menu())
+        await callback.message.answer(HOME_TEXT["upload"], reply_markup=back_menu())
     else:
-        await callback.message.edit_text(HOME_TEXT[action], reply_markup=back_menu())
+        await callback.message.answer(HOME_TEXT[action], reply_markup=back_menu())
 
 
 async def _download(file_id: str, reported: int = 0) -> bytes:
@@ -200,7 +249,7 @@ async def _deliver(message: Message, content: bytes, filename: str):
 
 @router.callback_query(F.data.startswith("tool:"))
 async def handle_tool(callback: CallbackQuery):
-    if not callback.from_user or not isinstance(callback.message, Message) or callback.message.chat.type != "private":
+    if not callback.from_user or not isinstance(callback.message, Message) or callback.message.chat.type != "private" or callback.message.chat.id != callback.from_user.id:
         await callback.answer("Use a private chat with the bot.", show_alert=True)
         return
     uid = callback.from_user.id
@@ -213,7 +262,8 @@ async def handle_tool(callback: CallbackQuery):
     if action == "cancel":
         uploads.remove(uid, state)
         await callback.answer("Cancelled.")
-        await callback.message.answer("Current operation cancelled.")
+        await retire_tool_menu(callback.message)
+        await callback.message.answer("Current operation cancelled.", reply_markup=home_menu())
         return
     if action == "merge":
         if state.source.kind != "pdf" or state.waiting:
@@ -223,6 +273,7 @@ async def handle_tool(callback: CallbackQuery):
         state.waiting = True
         state.touch()
         await callback.answer()
+        await retire_tool_menu(callback.message)
         await callback.message.answer("Send the next PDF (up to 5 total), then tap Finish Merge.", reply_markup=merge_menu(state.nonce))
         return
     if action == "finish" and (not state.waiting or len(state.merge) < 2):
@@ -240,6 +291,7 @@ async def handle_tool(callback: CallbackQuery):
     uploads.remove(uid, state)
     try:
         await callback.answer("Processing...")
+        await retire_tool_menu(callback.message)
         if action == "finish":
             chunks = [await _read_ref(ref) for ref in state.merge]
             result = await run_conversion(pdf_merge, chunks)
@@ -259,14 +311,14 @@ async def handle_tool(callback: CallbackQuery):
             else:
                 result, ext = await run_conversion(image_convert, raw, action)
                 await _deliver(callback.message, result, f"converted.{ext}")
-        await callback.message.answer("✅ Done! Send another file anytime.")
+        await callback.message.answer("✅ Conversion complete! Your file is ready.\n\nWhat would you like to do next?", reply_markup=result_menu())
     except ProcessingError as exc:
-        await callback.message.answer(f"⚠️ {exc}")
+        await callback.message.answer(f"⚠️ {exc}", reply_markup=result_menu())
     except asyncio.TimeoutError:
-        await callback.message.answer("⚠️ Processing timed out. Try a smaller file.")
+        await callback.message.answer("⚠️ Processing timed out. Try a smaller file.", reply_markup=result_menu())
     except Exception:
         logger.warning("Processing failed")
-        await callback.message.answer("⚠️ Processing failed. Try a smaller or different file.")
+        await callback.message.answer("⚠️ Processing failed. Try a smaller or different file.", reply_markup=result_menu())
     finally:
         sem.release()
 
@@ -298,6 +350,7 @@ async def lifespan(app: FastAPI):
                 # Only one transport per token; preserve unprocessed updates.
                 await bot.get_me()
                 await bot.delete_webhook(drop_pending_updates=False)
+                await register_commands(bot)
                 polling_task = asyncio.create_task(dispatcher.start_polling(
                     bot, handle_signals=False, close_bot_session=False,
                     handle_as_tasks=False, allowed_updates=dispatcher.resolve_used_update_types(),
@@ -305,6 +358,7 @@ async def lifespan(app: FastAPI):
                 app.state.polling_task = polling_task
             elif settings.webhook_base_url and settings.webhook_secret:
                 await bot.set_webhook(settings.webhook_base_url + "/telegram/webhook", secret_token=settings.webhook_secret, allowed_updates=dispatcher.resolve_used_update_types())
+                await register_commands(bot)
         else:
             logger.warning("BOT_TOKEN missing: health endpoint available, Telegram bot disabled.")
         yield
