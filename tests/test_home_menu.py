@@ -97,3 +97,26 @@ def test_conversion_delivers_file_then_completion_menu(monkeypatch):
         assert uploads.get(123) is None
     finally:
         uploads.clear()
+
+
+def test_live_home_menu_replaces_text_and_buttons(monkeypatch):
+    from app.keyboards import KeyboardTracker
+    from app.main import home_menu
+    tracker = KeyboardTracker()
+    monkeypatch.setattr("app.keyboards.tracker", tracker)
+    tracker.remember(123, 1, home_menu(), menu_screen=True)
+    callback = make_callback("upload")
+    callback.message = callback.message.model_copy(update={
+        "text": WELCOME_TEXT,
+        "reply_markup": home_menu(),
+    })
+    answer = AsyncMock()
+    edit = AsyncMock(return_value=callback.message)
+    monkeypatch.setattr(Message, "answer", answer)
+    monkeypatch.setattr(Message, "edit_text", edit)
+    asyncio.run(navigate_home(callback))
+    edit.assert_awaited_once()
+    assert edit.call_args.args[0] == HOME_TEXT["upload"]
+    assert edit.call_args.kwargs["reply_markup"].inline_keyboard
+    answer.assert_not_awaited()
+    assert tracker.latest[123] == 1

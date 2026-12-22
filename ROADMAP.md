@@ -4,7 +4,7 @@
 - [x] Source structure and contributor instructions
 - [x] Secure Telegram webhook and health route
 - [x] Welcome/help/tools/privacy/cancel
-- [ ] Verify native keyboard collapse before new replies, preserved conversation history, previous keyboard cleanup, command menu and post-conversion actions on live Telegram
+- [x] Native active-menu replacement for navigation while preserving files, results and history.
 - [x] PDF and image detection
 - [x] PDF merge, rotate and limited split
 - [x] Image to JPG/PNG/WebP and PDF

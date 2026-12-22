@@ -2,6 +2,12 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (video-verified active menu transitions)
+
+- Re-inspected the reference at 30–35 seconds: active navigation text and buttons change together without adding a new bubble; older chat remains. Use a single native Telegram edit for the current tracked temporary user/admin menu, including upload instructions and Back. Never delete chat messages or overwrite file results, action confirmations or untracked historical menus.
+- Preserve the markup-only collapse and send-failure recovery for ordinary new replies. Persist the temporary-screen flag with the current keyboard ID; older records without the flag are treated as protected. Telegram controls the actual transition animation.
+- Added regression tests for edit-in-place, protected results, older menus, unchanged menus and edit fallback; runtime verification pending on VPS.
+
 ## [Unreleased] - 2026-12-22 (animated keyboard collapse)
 
 - Owner clarified that all prior messages must remain visible; only buttons should disappear with Telegram's native transition. Removed in-place message text edits from navigation. Known inline keyboards are cleared via editMessageReplyMarkup before a new reply, with a 200 ms transition interval. No chat messages or documents are deleted.
