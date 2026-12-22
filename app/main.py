@@ -15,14 +15,19 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from fastapi import FastAPI, HTTPException, Request
 
 from app.config import settings
+from app.database import store
+from app.admin import router as admin_router, AccessMiddleware, is_admin
 from app.sessions import FileRef, Session, SessionStore
-from app.processing import ProcessingError, sniff, pdf_merge, pdf_rotate, pdf_split, image_convert, pdf_extract_text
+from app.processing import ProcessingError, sniff, pdf_merge, pdf_rotate, pdf_split, image_convert, pdf_extract_text, file_details, safe_filename, pdf_compress, pdf_to_docx, pdf_to_images
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("dml_filehub")
 router = Router()
 router.message.filter(F.chat.type == "private")
 dispatcher = Dispatcher()
+dispatcher.message.outer_middleware(AccessMiddleware())
+dispatcher.callback_query.outer_middleware(AccessMiddleware())
+dispatcher.include_router(admin_router)
 dispatcher.include_router(router)
 bot: Optional[Bot] = None
 MAX_BYTES = settings.max_file_size_mb * 1024 * 1024
@@ -41,14 +46,14 @@ class BoundedBuffer(io.BytesIO):
 def menu(kind: str, nonce: str):
     kb = InlineKeyboardBuilder()
     options = (
-        [("Merge PDFs", "merge"), ("Rotate 90°", "rotate"), ("Split pages", "split"), ("Extract text", "text")]
+        [("Compress PDF", "compress"), ("PDF → Word (text)", "docx"), ("Split PDF", "split"), ("Merge PDFs", "merge"), ("Extract text", "text"), ("PDF → Images", "images"), ("Rotate 90°", "rotate"), ("Rename", "rename")]
         if kind == "pdf" else
-        [("To JPG", "jpg"), ("To PNG", "png"), ("To WebP", "webp"), ("To PDF", "pdf")]
+        [("To JPG", "jpg"), ("To PNG", "png"), ("To WebP", "webp"), ("To PDF", "pdf"), ("Rename", "rename")]
     )
     for text, action in options:
         kb.button(text=text, callback_data=f"tool:{nonce}:{action}")
     kb.button(text="✖ Cancel", callback_data=f"tool:{nonce}:cancel")
-    kb.adjust(2, 2, 1)
+    kb.adjust(2)
     return kb.as_markup()
 
 def merge_menu(nonce: str):
@@ -66,10 +71,13 @@ WELCOME_TEXT = (
 
 HOME_TEXT = {
     "upload": "📎 Send a PDF, JPG, PNG or WebP using Telegram's paperclip or attachment menu. I'll detect the format and show the available actions.",
-    "pdf": "📄 PDF tools\n\n• Merge PDFs\n• Rotate 90°\n• Split pages (up to 10)\n• Extract selectable text\n\nSend a PDF to choose an operation.",
-    "image": "🖼 Image tools\n\n• Convert to JPG, PNG or WebP\n• Convert image to PDF\n\nSend an image to choose an operation.",
+    "pdf": "📄 PDF tools\n\n• Compress PDF (lossless)\n• PDF to Word (selectable text only)\n• PDF to images (up to 10 pages)\n• Rename\n• Merge PDFs\n• Rotate 90°\n• Split pages (up to 10)\n• Extract selectable text\n\nSend a PDF to choose an operation.",
+    "image": "🖼 Image tools\n\n• Convert to JPG, PNG or WebP\n• Convert image to PDF\n• Rename\n\nSend an image to choose an operation.",
+    "document": "📝 Document tools\n\nConvert selectable PDF text to an editable Word document. Original page layout and images are not preserved. Send a PDF and choose PDF → Word (text).",
+    "extract": "🔎 Extract selectable text from PDF. Send a PDF and choose Extract text. Scanned files need OCR (not yet available).",
+    "about": "ℹ️ Dml FileHub — smart Telegram file assistant, alpha. PDF and image tools run on the owner's VPS. No website required.",
     "help": "Send a PDF or image as a document (or a Telegram photo). Choose an action from the buttons. For PDF merge, send more PDFs (up to 5 total), then tap Finish Merge.",
-    "privacy": "🔒 Temporary Telegram file references expire for use after five minutes of inactivity. File content is downloaded for validation and conversion, not stored in session history. Telegram may retain copies under its own policies. Do not upload highly sensitive files to a service you have not independently assessed.",
+    "privacy": "🔒 Telegram user ID, activity time and job outcomes are recorded when the admin database is enabled. No file content or filenames are stored in the database. Temporary Telegram file references expire for use after five minutes of inactivity. File content is downloaded for validation and conversion, not stored in session history. Telegram may retain copies under its own policies. Do not upload highly sensitive files to a service you have not independently assessed.",
 }
 
 
@@ -79,12 +87,16 @@ def home_menu():
         ("📎 Upload a file", "upload"),
         ("📄 PDF tools", "pdf"),
         ("🖼 Image tools", "image"),
+        ("📝 Document tools", "document"),
+        ("🔎 Extract text", "extract"),
+        ("👤 My account", "account"),
+        ("ℹ️ About", "about"),
         ("❓ Help", "help"),
         ("🔒 Privacy", "privacy"),
         ("✖ Cancel operation", "cancel"),
     ):
         kb.button(text=label, callback_data=f"home:{action}")
-    kb.adjust(1, 2, 2, 1)
+    kb.adjust(1, 2, 2, 2, 2, 1)
     return kb.as_markup()
 
 
@@ -121,6 +133,8 @@ async def register_commands(active_bot: Bot):
                 BotCommand(command="help", description="How to use the bot"),
                 BotCommand(command="privacy", description="File privacy"),
                 BotCommand(command="cancel", description="Cancel pending operation"),
+                BotCommand(command="subscribe", description="Opt in to announcements"),
+                BotCommand(command="unsubscribe", description="Opt out of announcements"),
             ],
             scope=BotCommandScopeAllPrivateChats(),
         )
@@ -165,7 +179,7 @@ async def navigate_home(callback: CallbackQuery):
         await callback.answer("Use a private chat with the bot.", show_alert=True)
         return
     action = (callback.data or "").partition(":")[2]
-    if action not in HOME_TEXT and action not in {"menu", "again", "cancel"}:
+    if action not in HOME_TEXT and action not in {"menu", "again", "cancel", "account"}:
         await callback.answer("Option unavailable.", show_alert=True)
         return
     await callback.answer()
@@ -180,11 +194,40 @@ async def navigate_home(callback: CallbackQuery):
             "Current operation cancelled." if pending else "No pending operation to cancel.",
             reply_markup=home_menu(),
         )
+    elif action == "account":
+        try:
+            if not store.enabled:
+                info = "Account statistics are not configured."
+            else:
+                usage = await store.call(store.user_usage, callback.from_user.id)
+                limit = "Unlimited (owner)" if is_admin(callback.from_user.id) else str(usage["limit"])
+                info = f"My account\nTelegram ID: {callback.from_user.id}\nQuota used today (UTC): {usage['today']} / {limit}\nSuccessful jobs: {usage['successful']}\nAnnouncements: /subscribe or /unsubscribe"
+            await callback.message.answer(info, reply_markup=back_menu())
+        except Exception:
+            await callback.message.answer("Account statistics unavailable.", reply_markup=back_menu())
     elif action == "again":
         uploads.remove(callback.from_user.id)
         await callback.message.answer(HOME_TEXT["upload"], reply_markup=back_menu())
     else:
         await callback.message.answer(HOME_TEXT[action], reply_markup=back_menu())
+
+
+async def quota_allowed(uid: int) -> bool:
+    if not store.enabled or is_admin(uid):
+        return True
+    try:
+        return await store.call(store.reserve, uid)
+    except Exception:
+        logger.warning("Usage quota could not be checked.")
+        return False
+
+
+async def record_job(job_id, uid, action, success, inputs=1):
+    if store.enabled:
+        try:
+            await store.call(store.record, job_id, uid, action, success, inputs)
+        except Exception:
+            logger.warning("Job metrics could not be saved.")
 
 
 async def _download(file_id: str, reported: int = 0) -> bytes:
@@ -217,7 +260,11 @@ async def new_file(message: Message):
     try:
         tgfile = message.document or message.photo[-1]
         raw = await _download(tgfile.file_id, tgfile.file_size or 0)
-        ref = FileRef(tgfile.file_id, len(raw), sniff(raw))
+        async with sem:
+            kind, fmt, details = await run_conversion(file_details, raw)
+        ext = "jpg" if fmt == "JPEG" else fmt.lower()
+        filename = safe_filename(getattr(tgfile, "file_name", None) or "photo", ext)
+        ref = FileRef(tgfile.file_id, len(raw), kind, filename)
         del raw
         prior = uploads.get(uid)
         if prior and prior.waiting:
@@ -233,7 +280,11 @@ async def new_file(message: Message):
             return
         state = Session(ref)
         uploads.put(uid, state)
-        await message.answer(f"✅ {ref.kind.upper()} detected ({ref.size/1024/1024:.2f} MB). Choose an operation:", reply_markup=menu(ref.kind, state.nonce))
+        await message.answer(
+            f"✅ File received successfully!\n\nFilename: {filename}\nFormat: {fmt}\n"
+            f"Size: {ref.size / 1024 / 1024:.2f} MB\n{details}\n\nSelect an operation:",
+            reply_markup=menu(ref.kind, state.nonce),
+        )
     except ProcessingError as exc:
         await message.answer(f"⚠️ {exc}")
     except Exception:
@@ -265,8 +316,18 @@ async def handle_tool(callback: CallbackQuery):
         await retire_tool_menu(callback.message)
         await callback.message.answer("Current operation cancelled.", reply_markup=home_menu())
         return
+    if action == "rename":
+        if state.waiting or state.renaming:
+            await callback.answer("Complete or cancel the pending operation first.", show_alert=True)
+            return
+        state.renaming = True
+        state.touch()
+        await callback.answer()
+        await retire_tool_menu(callback.message)
+        await callback.message.answer("Enter a new filename (without its extension), or /cancel.")
+        return
     if action == "merge":
-        if state.source.kind != "pdf" or state.waiting:
+        if state.source.kind != "pdf" or state.waiting or state.renaming:
             await callback.answer("Merge already started or PDF required.", show_alert=True)
             return
         state.merge = [state.source]
@@ -279,8 +340,8 @@ async def handle_tool(callback: CallbackQuery):
     if action == "finish" and (not state.waiting or len(state.merge) < 2):
         await callback.answer("Send at least one more PDF.", show_alert=True)
         return
-    valid_actions = {"rotate", "split", "text", "finish"} if state.source.kind == "pdf" else {"jpg", "png", "webp", "pdf"}
-    if action not in valid_actions or (state.waiting and action != "finish"):
+    valid_actions = {"rotate", "split", "text", "finish", "compress", "docx", "images"} if state.source.kind == "pdf" else {"jpg", "png", "webp", "pdf"}
+    if action not in valid_actions or state.renaming or (state.waiting and action != "finish"):
         await callback.answer("Operation unavailable.", show_alert=True)
         return
     if sem.locked():
@@ -288,30 +349,58 @@ async def handle_tool(callback: CallbackQuery):
         return
     # Acquire before first await so a duplicate callback cannot start another job.
     await sem.acquire()
-    uploads.remove(uid, state)
+    started = success = False
     try:
+        if not await quota_allowed(uid):
+            await callback.answer("Daily usage limit reached or quota unavailable.", show_alert=True)
+            return
+        if uploads.get(uid) is not state:
+            await callback.answer("File session expired.", show_alert=True)
+            return
+        uploads.remove(uid, state)
+        started = True
         await callback.answer("Processing...")
         await retire_tool_menu(callback.message)
+        await callback.message.answer("⏳ Processing your file…")
+        source_size = sum(ref.size for ref in state.merge) if action == "finish" else state.source.size
+        output_size = 0
         if action == "finish":
             chunks = [await _read_ref(ref) for ref in state.merge]
             result = await run_conversion(pdf_merge, chunks)
+            output_size = len(result)
             await _deliver(callback.message, result, "merged.pdf")
         else:
             raw = await _read_ref(state.source)
-            if action == "rotate":
+            if action in {"compress", "docx", "images"}:
+                if action == "images":
+                    pages = await run_conversion(pdf_to_images, raw)
+                    output_size = sum(map(len, pages))
+                    for i, page in enumerate(pages, 1):
+                        await _deliver(callback.message, page, f"page_{i}.png")
+                else:
+                    result = await run_conversion(pdf_compress if action == "compress" else pdf_to_docx, raw)
+                    output_size = len(result)
+                    filename = "compressed.pdf" if action == "compress" else "extracted_text.docx"
+                    await _deliver(callback.message, result, filename)
+            elif action == "rotate":
                 result = await run_conversion(pdf_rotate, raw)
+                output_size = len(result)
                 await _deliver(callback.message, result, "rotated.pdf")
             elif action == "text":
                 result = await run_conversion(pdf_extract_text, raw)
+                output_size = len(result)
                 await _deliver(callback.message, result, "extracted.txt")
             elif action == "split":
                 pages = await run_conversion(pdf_split, raw)
+                output_size = sum(map(len, pages))
                 for i, page in enumerate(pages, 1):
                     await _deliver(callback.message, page, f"page_{i}.pdf")
             else:
                 result, ext = await run_conversion(image_convert, raw, action)
+                output_size = len(result)
                 await _deliver(callback.message, result, f"converted.{ext}")
-        await callback.message.answer("✅ Conversion complete! Your file is ready.\n\nWhat would you like to do next?", reply_markup=result_menu())
+        success = True
+        await callback.message.answer(conversion_summary(source_size, output_size, action), reply_markup=result_menu())
     except ProcessingError as exc:
         await callback.message.answer(f"⚠️ {exc}", reply_markup=result_menu())
     except asyncio.TimeoutError:
@@ -321,6 +410,63 @@ async def handle_tool(callback: CallbackQuery):
         await callback.message.answer("⚠️ Processing failed. Try a smaller or different file.", reply_markup=result_menu())
     finally:
         sem.release()
+        if started:
+            await record_job(state.nonce, uid, action, success, len(state.merge) if action == "finish" else 1)
+
+def conversion_summary(source_size: int, output_size: int, action: str) -> str:
+    summary = (f"✅ Conversion complete! Your file is ready.\n\n"
+               f"Original size: {source_size / 1024 / 1024:.2f} MB\n"
+               f"Output size: {output_size / 1024 / 1024:.2f} MB")
+    if action == "compress" and source_size:
+        saved = max(0, (source_size - output_size) / source_size * 100)
+        summary += f"\nSpace saved: {saved:.1f}%"
+        if saved == 0:
+            summary += " (already optimized)"
+    return summary + "\n\nWhat would you like to do next?"
+
+
+@router.message(F.text)
+async def rename_file(message: Message):
+    if not message.from_user:
+        return
+    uid = message.from_user.id
+    state = uploads.get(uid)
+    if not state or not state.renaming:
+        return
+    name = (message.text or "").strip()
+    if not name or name.startswith("/") or len(name) > 80:
+        await message.answer("Enter a filename of 1–80 characters, or /cancel.")
+        return
+    if sem.locked():
+        await message.answer("The service is busy. Please retry shortly.")
+        return
+    await sem.acquire()
+    started = success = False
+    try:
+        if not await quota_allowed(uid):
+            await message.answer("Daily usage limit reached or quota unavailable.")
+            return
+        if uploads.get(uid) is not state:
+            await message.answer("File session expired.")
+            return
+        uploads.remove(uid, state)
+        started = True
+        raw = await _read_ref(state.source)
+        ext = state.source.name.rsplit(".", 1)[-1]
+        filename = safe_filename(name + "." + ext, ext)
+        await _deliver(message, raw, filename)
+        success = True
+        await message.answer(f"✅ File renamed to {filename}.", reply_markup=result_menu())
+    except ProcessingError as exc:
+        await message.answer(f"⚠️ {exc}", reply_markup=result_menu())
+    except Exception:
+        logger.warning("Rename failed")
+        await message.answer("Could not rename the file.", reply_markup=result_menu())
+    finally:
+        sem.release()
+        if started:
+            await record_job(state.nonce, uid, "rename", success)
+
 
 async def run_conversion(fn, *args):
     # A thread cannot be forcibly stopped: after a timeout, hold capacity until it exits.
@@ -344,6 +490,8 @@ async def lifespan(app: FastAPI):
     if settings.bot_mode == "polling" and not settings.bot_token:
         raise ValueError("BOT_TOKEN is required in polling mode.")
     try:
+        if settings.mongodb_uri:
+            await store.call(store.connect, settings.mongodb_uri, settings.mongodb_database)
         if settings.bot_token:
             bot = Bot(token=settings.bot_token)
             if settings.bot_mode == "polling":
@@ -380,6 +528,7 @@ async def lifespan(app: FastAPI):
         if bot:
             await bot.session.close()
             bot = None
+        await store.call(store.close)
 
 app = FastAPI(title="Dml FileHub", lifespan=lifespan)
 

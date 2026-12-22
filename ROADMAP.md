@@ -16,8 +16,8 @@
 - [x] Reference-only bounded sessions, expiry and stale-button protection
 - [x] Bounded downloads and aggregate PDF merge size cap
 - [x] Local health and session tests
-- [ ] MongoDB Atlas Free users and durable session state
-- [ ] Daily usage limits with atomic counters
+- [ ] Verify MongoDB Atlas user/job metadata and admin controls on VPS (file sessions remain in memory)
+- [ ] Verify atomic UTC daily quotas on Atlas
 - [ ] Job lifecycle with recovery and idempotency
 - [ ] Better file-type detection and actual PDF complexity bounds
 - [ ] English and Swahili localization
@@ -25,14 +25,15 @@
 
 ## Phase 3 — More processing
 - [x] Extract selectable PDF text (not OCR)
-- [ ] PDF compress, page extraction, protect and unlock
+- [x] Lossless compression, text-only Word export, bounded PDF-to-PNG, rename, file metadata (code added; live tests pending)
+- [ ] PDF page extraction, protect and unlock
 - [ ] Office conversions (licensing and memory review first)
 - [ ] OCR for EN and SW (resource benchmarks required)
 - [ ] ZIP secure extraction and creation
 - [ ] Audio and video (only after free-instance benchmarking)
 
 ## Phase 4 — Operations
-- [ ] Owner-only /admin, stats and maintenance
+- [ ] Verify owner-only /admin, live stats, block, quota, maintenance and opt-in broadcast
 - [ ] Error rate metrics, health diagnostics and tests
 - [ ] User documentation and privacy refinement
 

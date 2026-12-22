@@ -2,6 +2,15 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (expanded PDF tools and MongoDB admin)
+
+- Owner approved existing MongoDB Atlas and confirmed personal Telegram owner ID. Configure ADMIN_IDS and MONGODB_URI privately in VPS .env; no actual credentials or owner identifier committed. Database startup verifies connection when configured; no live Atlas connection yet verified.
+- Added detailed PDF/image metadata, actual byte-size summaries, lossless PDF compression (returns original if no smaller), selectable-text-only DOCX export, bounded PDF-to-PNG (10 pages), filename sanitization and rename workflow. Real status messages only, no fabricated progress.
+- Expanded home with Document tools, Extract text, My account, About. Existing navigation sends fresh replies. Unsupported categories remain hidden (video/audio/ZIP/OCR/translation/summarization/password protection/locale).
+- Added persistent MongoDB user metadata, UTC job quota reservation, job outcomes and owner-only /admin. Admin includes real counts, recent users/failures, settings, block/unblock, quotas, maintenance and preview-confirmed opt-in broadcast (max 100 recipients, sequential). No raw file data or filenames stored in MongoDB. Admin disabled without DB, and non-owner actions restricted on DB failure when configured.
+- Local direct smoke tests with real PDFs verified page count, image rendering, compression non-growth and measurable reduction, filename safety, and readable DOCX text. Syntax checked all changed Python. Full pytest/import tests remain unavailable locally (aiogram, pytest, pymongo absent); new tests for admins, menu and processing added. Verify on VPS before production. No new paid resources.
+- Next: rotate exposed credentials, configure Atlas network access if needed, pull, install dependencies and run pytest, start polling and test /admin, quota, file tools and /health. Broadcast delivery, DB behavior and VPS memory under adversarial PDF inputs remain unverified. Durable jobs and localization still pending.
+
 ## [Unreleased] - 2026-12-22 (Telegram reply and conversion flow)
 
 - Owner videos confirm the initial menu buttons and image-to-PDF delivery work, but navigating older menu messages in place is awkward and completed conversions lack action buttons.

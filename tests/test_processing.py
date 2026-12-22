@@ -60,5 +60,23 @@ def test_pdf_text_extraction():
     out = io.BytesIO()
     writer.write(out)
     assert b"Dml FileHub" in pdf_extract_text(out.getvalue())
+    from app.processing import pdf_to_docx
+    from docx import Document
+    doc = Document(io.BytesIO(pdf_to_docx(out.getvalue())))
+    assert any("Dml FileHub" in para.text for para in doc.paragraphs)
     with pytest.raises(ProcessingError, match="OCR"):
         pdf_extract_text(make_pdf())
+
+
+def test_pdf_metadata_compress_and_render():
+    from app.processing import file_details, pdf_compress, pdf_to_images, safe_filename
+    raw = make_pdf()
+    assert file_details(raw) == ("pdf", "PDF", "Pages: 1")
+    compressed = pdf_compress(raw)
+    assert len(compressed) <= len(raw)
+    assert len(PdfReader(io.BytesIO(compressed)).pages) == 1
+    pages = pdf_to_images(raw)
+    assert len(pages) == 1
+    assert Image.open(io.BytesIO(pages[0])).format == "PNG"
+    assert safe_filename("../hello.pdf", "pdf") == "hello.pdf"
+    assert "Dimensions:" in file_details(make_image())[2]

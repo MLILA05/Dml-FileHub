@@ -1,6 +1,7 @@
 """Synchronous converters run in a bounded worker thread, never on webhook event loop."""
 import io
 from pathlib import Path
+import re
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader, PdfWriter
 
@@ -126,3 +127,85 @@ def image_convert(raw: bytes, target: str) -> tuple[bytes, str]:
             return out.getvalue(), target
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise ProcessingError("The image could not be processed.") from exc
+
+
+def file_details(raw: bytes) -> tuple[str, str, str]:
+    kind = sniff(raw)
+    if kind == "pdf":
+        return kind, "PDF", f"Pages: {len(_reader(raw).pages)}"
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            width, height = im.size
+            if width * height > MAX_PIXELS:
+                raise ProcessingError("Image dimensions are too large.")
+            fmt = im.format
+            im.verify()
+            return kind, fmt, f"Dimensions: {width} × {height} px"
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ProcessingError("The image could not be read.") from exc
+
+
+def safe_filename(name: str, ext: str) -> str:
+    stem = name.replace("\\", "/").split("/")[-1].rsplit(".", 1)[0]
+    stem = re.sub(r"[^\w .-]", "_", stem).strip(" .")[:80]
+    return f"{stem or 'file'}.{ext.lower()}"
+
+
+def pdf_compress(raw: bytes) -> bytes:
+    writer = PdfWriter(clone_from=_reader(raw))
+    for page in writer.pages:
+        page.compress_content_streams()
+    writer.compress_identical_objects(remove_identicals=True, remove_orphans=True)
+    target = io.BytesIO()
+    writer.write(target)
+    result = target.getvalue()
+    return result if len(result) < len(raw) else raw
+
+
+def pdf_to_docx(raw: bytes) -> bytes:
+    """Text-only Word export; no layout preservation."""
+    from docx import Document
+    text = pdf_extract_text(raw).decode("utf-8")
+    document = Document()
+    for line in text.splitlines():
+        clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", line)
+        document.add_paragraph(clean)
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def pdf_to_images(raw: bytes) -> list[bytes]:
+    import pypdfium2 as pdfium
+    if len(_reader(raw).pages) > 10:
+        raise ProcessingError("PDF to images supports up to 10 pages.")
+    images = []
+    total = 0
+    pdf = pdfium.PdfDocument(raw)
+    try:
+        for index in range(len(pdf)):
+            page = pdf[index]
+            try:
+                width, height = page.get_size()
+                if width <= 0 or height <= 0:
+                    raise ProcessingError("Invalid PDF page dimensions.")
+                bitmap = page.render(scale=min(1.5, 2000 / max(width, height)))
+                try:
+                    output = io.BytesIO()
+                    image = bitmap.to_pil()
+                    try:
+                        image.save(output, format="PNG")
+                    finally:
+                        image.close()
+                    data = output.getvalue()
+                finally:
+                    bitmap.close()
+                total += len(data)
+                if total > 30 * 1024 * 1024:
+                    raise ProcessingError("Combined rendered images exceed 30 MB.")
+                images.append(data)
+            finally:
+                page.close()
+    finally:
+        pdf.close()
+    return images

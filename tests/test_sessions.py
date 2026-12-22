@@ -44,7 +44,7 @@ def test_health_and_unconfigured_webhook(monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
     from app.config import Settings
-    monkeypatch.setattr('app.main.settings', Settings(bot_mode='webhook', bot_token='', webhook_secret=''))
+    monkeypatch.setattr('app.main.settings', Settings(mongodb_uri="", bot_mode='webhook', bot_token='', webhook_secret=''))
     with TestClient(app) as client:
         assert client.get('/health').status_code == 200
         assert client.get('/health').json()['service'] == 'Dml FileHub'

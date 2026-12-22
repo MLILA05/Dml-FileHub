@@ -6,6 +6,9 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Settings:
+    admin_ids: str = os.getenv("ADMIN_IDS", "")
+    mongodb_uri: str = os.getenv("MONGODB_URI", "")
+    mongodb_database: str = os.getenv("MONGODB_DATABASE", "dml_filehub")
     bot_mode: str = os.getenv("BOT_MODE", "webhook").strip().lower()
     bot_token: str = os.getenv("BOT_TOKEN", "")
     webhook_base_url: str = os.getenv("WEBHOOK_BASE_URL", "").rstrip("/")

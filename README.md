@@ -5,7 +5,7 @@ Telegram-first smart file assistant. Built with Python, aiogram 3, FastAPI, and 
 ## Current stage
 **Foundation / alpha.** Implemented: webhook receiver, welcome/help/tools/privacy commands, PDF and image upload detection, safe temporary download, PDF merge using an interactive multi-file workflow, PDF splitting into single pages (maximum 10 pages), PDF rotation, image conversion to JPG/PNG/WebP, image-to-PDF conversion, selectable PDF text extraction, bounded file downloads and reference-only sessions.
 
-Not yet implemented: Word conversion, video, audio, OCR, ZIP, admin analytics, database-backed user state, and advanced processing. These are planned, not production features.
+Added PDF metadata, lossless compression, text-only Word export, page rendering, rename and optional MongoDB-backed admin controls. Not yet implemented: layout-preserving Word conversion, PDF password protection/unlock, translation, summary, video, audio, OCR, ZIP, full localization and advanced processing. These are planned, not production features.
 
 ## Start here (for any AI or developer)
 1. Read [AGENTS.md](AGENTS.md).
@@ -46,8 +46,16 @@ From a separate terminal on the VPS, run `curl -fsS http://127.0.0.1:10000/healt
 ### Commands
 `/start`, `/menu`, `/help`, `/tools`, `/privacy`, `/cancel`. The /start welcome screen has inline buttons for uploading, PDF tools, image tools, help, privacy and cancellation. Menu navigation sends new replies at the bottom instead of editing older text. After a conversion, use Send again, Main menu or Cancel. The Telegram command menu is registered on startup. Tool-category buttons explain supported operations; attach a PDF or image in a private chat to get the actual conversion buttons. PDF merge: attach the first PDF, choose Merge, send a second PDF, then tap Finish Merge. Merge state stores only Telegram file references (not raw files), expires after five minutes of inactivity, and is lost on restart. Each merge is capped at five PDFs and 20 MB combined by default.
 
+### Owner administration (MongoDB)
+Set `MONGODB_URI` to the owner-provided Atlas URI, `MONGODB_DATABASE=dml_filehub`, and `ADMIN_IDS` to comma-separated authorized Telegram user IDs in the private VPS .env. Do not add the actual URI to GitHub. Atlas must allow the VPS outbound IP and the configured database user must have read/write access. With the database configured, failed connection prevents startup; without it, the base bot works but accounts, quotas and admin are unavailable.
+
+`/admin` shows real user and job statistics, recent users, failed operations, runtime settings, limits, user blocking and maintenance. `/limit 20` changes the daily job limit (UTC), `/block USER_ID` and `/unblock USER_ID` manage known users. Owner is exempt from maintenance, blocks and quotas. Job attempts reserve quota before processing; a failed attempt counts. Stats are based only on recorded activity since database activation. `/broadcast MESSAGE` previews a broadcast to at most 100 opted-in users; explicit confirmation is required. Users opt in/out with /subscribe or /unsubscribe. Broadcasting is sequential and not restart-safe.
+
+### File tools
+PDF compression is lossless and returns the original if no smaller output is produced. Word conversion extracts selectable text only (no OCR or layout fidelity). PDF to images renders up to 10 PNG pages with bounded dimensions/output bytes. Rename preserves the actual extension. Result summaries measure real input and output sizes; no simulated progress percentages.
+
 ### Privacy
-Raw file data is held in memory only during validation and conversion; waiting sessions retain Telegram file IDs and metadata, not uploaded bytes. Sessions expire for use after five minutes; stale references are pruned on subsequent activity. Logs must not include file contents. Files also exist on Telegram infrastructure; deleting local temporary files does not delete Telegram copies.
+With MongoDB enabled, Telegram numeric IDs, last activity, subscription/block settings, daily counts, and job results are stored. No file content, filenames or actual document text are stored in MongoDB. Raw file data is held in memory only during validation and conversion; waiting sessions retain Telegram file IDs and metadata, not uploaded bytes. Sessions expire for use after five minutes; stale references are pruned on subsequent activity. Logs must not include file contents. Files also exist on Telegram infrastructure; deleting local temporary files does not delete Telegram copies.
 
 ### Limits
 20 MB upload (configured); 10-page splitting; 1 concurrent processing job per instance; 120-second soft conversion timeout (threads cannot be terminated and capacity remains occupied until they finish); current Telegram hosted Bot API download limitations also apply. Initial single-instance in-memory state is not durable.

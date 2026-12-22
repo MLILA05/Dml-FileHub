@@ -25,7 +25,7 @@ def test_polling_transport_and_shutdown(monkeypatch):
 
     fake_dispatcher.start_polling = AsyncMock(side_effect=start)
     fake_dispatcher.stop_polling = AsyncMock(side_effect=stop)
-    monkeypatch.setattr(main, "settings", Settings(bot_mode="polling", bot_token="123:fake", webhook_secret="secret"))
+    monkeypatch.setattr(main, "settings", Settings(mongodb_uri="", bot_mode="polling", bot_token="123:fake", webhook_secret="secret"))
     monkeypatch.setattr(main, "Bot", Mock(return_value=fake_bot))
     monkeypatch.setattr(main, "dispatcher", fake_dispatcher)
     with TestClient(main.app) as client:
@@ -41,7 +41,7 @@ def test_polling_transport_and_shutdown(monkeypatch):
 
 
 def test_polling_requires_token(monkeypatch):
-    monkeypatch.setattr(main, "settings", Settings(bot_mode="polling", bot_token=""))
+    monkeypatch.setattr(main, "settings", Settings(mongodb_uri="", bot_mode="polling", bot_token=""))
     with pytest.raises(ValueError, match="BOT_TOKEN"):
         with TestClient(main.app):
             pass

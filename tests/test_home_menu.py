@@ -24,11 +24,11 @@ def test_start_has_real_inline_buttons():
     asyncio.run(start(msg))
     markup = msg.answer.call_args.kwargs["reply_markup"]
     buttons = [b.callback_data for row in markup.inline_keyboard for b in row]
-    assert buttons == ["home:upload", "home:pdf", "home:image", "home:help", "home:privacy", "home:cancel"]
+    assert buttons == ["home:upload", "home:pdf", "home:image", "home:document", "home:extract", "home:account", "home:about", "home:help", "home:privacy", "home:cancel"]
     assert msg.answer.call_args.args[0] == WELCOME_TEXT
 
 
-@pytest.mark.parametrize("action", ["upload", "pdf", "image", "help", "privacy", "menu"])
+@pytest.mark.parametrize("action", ["upload", "pdf", "image", "document", "extract", "about", "help", "privacy", "menu"])
 def test_home_navigation(monkeypatch, action):
     answer = AsyncMock()
     edit = AsyncMock()

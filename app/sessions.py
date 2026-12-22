@@ -8,6 +8,7 @@ class FileRef:
     file_id: str
     size: int
     kind: str
+    name: str = 'file.pdf'
 
 @dataclass
 class Session:
@@ -16,6 +17,7 @@ class Session:
     touched: float = field(default_factory=time.monotonic)
     merge: list[FileRef] = field(default_factory=list)
     waiting: bool = False
+    renaming: bool = False
 
     def touch(self):
         self.touched = time.monotonic()
