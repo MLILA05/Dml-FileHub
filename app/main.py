@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from app.config import settings
 from app.database import store
 from app.callbacks import acknowledge
-from app.keyboards import send_reply
+from app.keyboards import send_reply, navigate_reply
 from app.admin import router as admin_router, AccessMiddleware, is_admin
 from app.sessions import FileRef, Session, SessionStore
 from app.processing import ProcessingError, sniff, pdf_merge, pdf_rotate, pdf_split, image_convert, pdf_extract_text, file_details, safe_filename, pdf_compress, pdf_to_docx, pdf_to_images
@@ -138,22 +138,22 @@ async def register_commands(active_bot: Bot):
 
 @router.message(Command("start", "menu"))
 async def start(message: Message):
-    await send_reply(message, WELCOME_TEXT, reply_markup=home_menu())
+    await send_reply(message, WELCOME_TEXT, reply_markup=home_menu(), menu_screen=True)
 
 
 @router.message(Command("tools"))
 async def tools(message: Message):
-    await send_reply(message, "Choose a file tool:", reply_markup=home_menu())
+    await send_reply(message, "Choose a file tool:", reply_markup=home_menu(), menu_screen=True)
 
 
 @router.message(Command("help"))
 async def help_command(message: Message):
-    await send_reply(message, HOME_TEXT["help"], reply_markup=back_menu())
+    await send_reply(message, HOME_TEXT["help"], reply_markup=back_menu(), menu_screen=True)
 
 
 @router.message(Command("privacy"))
 async def privacy(message: Message):
-    await send_reply(message, HOME_TEXT["privacy"], reply_markup=back_menu())
+    await send_reply(message, HOME_TEXT["privacy"], reply_markup=back_menu(), menu_screen=True)
 
 
 @router.message(Command("cancel"))
@@ -178,9 +178,9 @@ async def navigate_home(callback: CallbackQuery):
         return
     if not await acknowledge(callback):
         return
-    # Send a new reply so navigation stays near the latest messages.
+    # Current navigation screens update in place; stale screens get a fresh reply.
     if action == "menu":
-        await send_reply(callback.message, WELCOME_TEXT, reply_markup=home_menu())
+        await navigate_reply(callback.message, WELCOME_TEXT, reply_markup=home_menu())
     elif action == "cancel":
         pending = uploads.get(callback.from_user.id)
         if pending:
@@ -197,14 +197,16 @@ async def navigate_home(callback: CallbackQuery):
                 usage = await store.call(store.user_usage, callback.from_user.id)
                 limit = "Unlimited (owner)" if is_admin(callback.from_user.id) else str(usage["limit"])
                 info = f"My account\nTelegram ID: {callback.from_user.id}\nQuota used today (UTC): {usage['today']} / {limit}\nSuccessful jobs: {usage['successful']}\nAnnouncements: /subscribe or /unsubscribe"
-            await send_reply(callback.message, info, reply_markup=back_menu())
+            await navigate_reply(callback.message, info, reply_markup=back_menu())
         except Exception:
-            await send_reply(callback.message, "Account statistics unavailable.", reply_markup=back_menu())
+            await navigate_reply(callback.message, "Account statistics unavailable.", reply_markup=back_menu())
     elif action == "again":
         uploads.remove(callback.from_user.id)
-        await send_reply(callback.message, HOME_TEXT["upload"], reply_markup=back_menu())
+        await send_reply(callback.message, HOME_TEXT["upload"], reply_markup=back_menu(), menu_screen=True)
+    elif action == "upload":
+        await send_reply(callback.message, HOME_TEXT["upload"], reply_markup=back_menu(), menu_screen=True)
     else:
-        await send_reply(callback.message, HOME_TEXT[action], reply_markup=back_menu())
+        await navigate_reply(callback.message, HOME_TEXT[action], reply_markup=back_menu())
 
 
 async def quota_allowed(uid: int) -> bool:

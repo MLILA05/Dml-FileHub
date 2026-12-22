@@ -2,6 +2,13 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (hybrid conversation navigation)
+
+- Owner reference video shows current navigation panels changing in place while actions create fresh replies. Implemented hybrid private-chat navigation: edit only the latest tracked menu screen, append a new message for older menus, uploads, cancellations, conversions and admin state changes. Result messages and documents stay intact; obsolete buttons are removed on successful fresh delivery.
+- Persisted navigation-screen flag beside the latest keyboard ID in MongoDB; old records without flag are treated as non-editable. Identical edits do not produce duplicate messages; failed Telegram edits fall back to a fresh menu.
+- Added tests for current-menu editing, preserved results, old-menu fallback, unchanged edits and failed edit recovery. Previous owner-reported suite: 39 passed. Local runtime lacks aiogram and pytest; new tests pending on VPS. No credential or hosting changes.
+- Next: update under Supervisor and verify current menus, back navigation, upload, completion and admin panel on Telegram.
+
 ## [Unreleased] - 2026-12-22 (clean Telegram conversation keyboards)
 
 - Owner requested that previous reply buttons disappear when the bot sends the next response. Centralized private conversation replies for user menus, file operations and admin panels: send the new message first, then remove previous tracked and clicked legacy inline keyboards without altering message text or documents.
