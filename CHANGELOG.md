@@ -2,6 +2,13 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (VPS process supervision)
+
+- Owner requested continuous operation and automatic restart after closing SSH. Added a user-owned Supervisor configuration with single polling process, loopback health port, automatic child restart, bounded startup retries, private local control socket and rotating logs. No root or paid services required.
+- Added deployment-only Supervisor dependency, ignored local .run runtime directory, and documented start/status/log/stop/restart/update commands.
+- Supervisor config inspected against official configuration documentation and statically validated. Local runtime lacks Supervisor, aiogram and pytest; no live supervisor process was started or verified from this environment. Previous user-reported baseline: 28 tests passed.
+- Next: stop existing foreground Uvicorn, pull main, install deployment dependency, launch Supervisor on VPS, verify RUNNING, health and Telegram, then reconnect SSH to verify persistence. Full VPS restart persistence requires provider or OS startup configuration; health failures without process exit are not automatically restarted.
+
 ## [Unreleased] - 2026-12-22 (expired Telegram callbacks)
 
 - Owner VPS reported 28 tests passed with 3 warnings and successful polling startup. An old callback produced TelegramBadRequest (query is too old / invalid query ID).

@@ -41,7 +41,32 @@ python -m pytest -q
 python -m uvicorn app.main:app --host 127.0.0.1 --port 10000
 ```
 
-From a separate terminal on the VPS, run `curl -fsS http://127.0.0.1:10000/health`. Polling health checks whether the task is active, not whether Telegram has delivered a message. Test /start and a small file through the Telegram client. Use an available process supervisor for durable restart; a supervisor configuration depends on the VPS environment.
+From a separate terminal on the VPS, run `curl -fsS http://127.0.0.1:10000/health`. Polling health checks whether the task is active, not whether Telegram has delivered a message. Test /start and a small file through the Telegram client. For continuous operation, configure Supervisor below.
+
+## Keep the VPS bot running with Supervisor
+
+No root access or systemd is required. Stop the foreground Uvicorn process with Ctrl+C first; do not run two instances with the same bot token. From the repository:
+
+```bash
+source .venv/bin/activate
+python -m pip install -r deploy/requirements.txt
+install -d -m 700 .run
+chmod 600 .env
+.venv/bin/supervisord -c deploy/supervisord.conf
+.venv/bin/supervisorctl -c deploy/supervisord.conf status
+```
+
+Wait for RUNNING, then verify `curl -fsS http://127.0.0.1:10000/health` and /start. Supervisor daemonizes independently of SSH, restarts a running child on exit, retries startup failures up to ten times, and rotates private logs. If it reports FATAL, inspect logs and correct the startup issue before restarting. It does not reboot the VPS or restart itself; VPS/container reboots need a provider startup command or OS service/cron configuration. Health endpoint failures without process exit are not automatically restarted by this configuration.
+
+```bash
+.venv/bin/supervisorctl -c deploy/supervisord.conf status
+.venv/bin/supervisorctl -c deploy/supervisord.conf tail -f dml-filehub
+.venv/bin/supervisorctl -c deploy/supervisord.conf restart dml-filehub
+.venv/bin/supervisorctl -c deploy/supervisord.conf stop dml-filehub
+.venv/bin/supervisorctl -c deploy/supervisord.conf start dml-filehub
+```
+
+When updating the app: stop it with supervisorctl, pull and install dependencies, run tests, then start with supervisorctl. Never start a second foreground Uvicorn process while Supervisor is running. The `.run/` folder is ignored by Git and contains only local runtime files/logs.
 
 ### Commands
 `/start`, `/menu`, `/help`, `/tools`, `/privacy`, `/cancel`. The /start welcome screen has inline buttons for uploading, PDF tools, image tools, help, privacy and cancellation. Menu navigation sends new replies at the bottom instead of editing older text. Expired button clicks are ignored safely; tap a new button or send /menu again if an old click timed out. After a conversion, use Send again, Main menu or Cancel. The Telegram command menu is registered on startup. Tool-category buttons explain supported operations; attach a PDF or image in a private chat to get the actual conversion buttons. PDF merge: attach the first PDF, choose Merge, send a second PDF, then tap Finish Merge. Merge state stores only Telegram file references (not raw files), expires after five minutes of inactivity, and is lost on restart. Each merge is capped at five PDFs and 20 MB combined by default.

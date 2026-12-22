@@ -11,6 +11,7 @@
 - [ ] Live Telegram testing with real credentials
 - [ ] VPS long-polling deployment and health verification (owner selected VPS instead of Render)
 - [ ] Verify polling startup/shutdown, bot commands and supervisor restart
+- [ ] Verify detached Supervisor survives SSH disconnect; configure VPS boot startup if supported
 
 ## Phase 2 — Reliability
 - [x] Reference-only bounded sessions, expiry and stale-button protection
