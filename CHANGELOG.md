@@ -2,6 +2,14 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (VPS deployment pivot)
+
+- Owner explicitly chose their existing VPS instead of Render; no new paid infrastructure is authorized.
+- Attempted an SSH TCP connection to the owner-supplied endpoint. The execution environment reported network unreachable before authentication. No remote changes were made.
+- The supplied SHA256 value is an SSH key fingerprint, not an authentication credential. Do not request or commit the private key.
+- Current bot uses an HTTPS webhook. For VPS hosting without public HTTPS ingress, plan a tested long-polling transport and a supervised process with local health checks. Confirm VPS access and Python runtime before deployment.
+- MongoDB remains unimplemented. No live bot or public health endpoint has been verified.
+
 ## [Unreleased] - 2026-12-21 (Telegram credential verification and deployment retry)
 
 - Owner reported completing repository authorization, but the subsequent direct Render Free service creation request in the approved My Workspace still returned HTTP 400: invalid repository. Both authorized workspace service lists were checked; neither contains Dml FileHub.
