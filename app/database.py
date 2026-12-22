@@ -40,6 +40,14 @@ class Store:
         self.db.users.update_one({"_id": uid}, {"$set": {"last_seen": now()},
             "$setOnInsert": {"first_seen": now(), "blocked": False, "subscribed": False}}, upsert=True)
 
+    def get_keyboard(self, uid):
+        user = self.db.users.find_one({"_id": uid}, {"last_keyboard_message_id": 1}) or {}
+        return user.get("last_keyboard_message_id")
+
+    def set_keyboard(self, uid, message_id):
+        update = {"$unset": {"last_keyboard_message_id": ""}} if message_id is None else {"$set": {"last_keyboard_message_id": message_id}}
+        self.db.users.update_one({"_id": uid}, update)
+
     def policy(self):
         doc = self.db.settings.find_one({"_id": "global"}) or {}
         return {"maintenance": bool(doc.get("maintenance", False)), "limit": int(doc.get("limit", 20))}

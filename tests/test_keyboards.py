@@ -1,0 +1,74 @@
+import asyncio
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from aiogram.types import Chat, Message, InlineKeyboardMarkup, InlineKeyboardButton
+from app.keyboards import KeyboardTracker
+
+
+def menu():
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Menu", callback_data="home:menu")]])
+
+
+def message(chat_id, mid):
+    return Message(message_id=mid, date=datetime.now(timezone.utc), chat=Chat(id=chat_id, type="private"))
+
+
+def source(chat_id, replies, mid=1, markup=None, bot=None):
+    return SimpleNamespace(chat=SimpleNamespace(id=chat_id, type="private"), message_id=mid,
+                           reply_markup=markup, answer=AsyncMock(side_effect=replies),
+                           bot=bot or SimpleNamespace(edit_message_reply_markup=AsyncMock()))
+
+
+def test_only_latest_keyboard_survives():
+    tracker = KeyboardTracker()
+    src = source(123, [message(123, 10), message(123, 11), message(123, 12)])
+
+    async def run():
+        await tracker.reply(src, "First", reply_markup=menu())
+        await tracker.reply(src, "Next", reply_markup=menu())
+        await tracker.reply(src, "Plain reply")
+
+    asyncio.run(run())
+    assert [c.kwargs["message_id"] for c in src.bot.edit_message_reply_markup.await_args_list] == [10, 11]
+    assert all(c.kwargs["chat_id"] == 123 and c.kwargs["reply_markup"] is None
+               for c in src.bot.edit_message_reply_markup.await_args_list)
+    assert tracker.latest[123] is None
+
+
+def test_legacy_clicked_menu_and_chat_isolation():
+    tracker = KeyboardTracker()
+    one = source(123, [message(123, 11)], mid=10, markup=menu())
+    two = source(456, [message(456, 12)])
+    async def run():
+        await tracker.reply(one, "New", reply_markup=menu())
+        await tracker.reply(two, "Another", reply_markup=menu())
+    asyncio.run(run())
+    one.bot.edit_message_reply_markup.assert_awaited_once_with(chat_id=123, message_id=10, reply_markup=None)
+    two.bot.edit_message_reply_markup.assert_not_awaited()
+    assert tracker.latest[123] == 11 and tracker.latest[456] == 12
+
+
+def test_failed_new_reply_preserves_previous_button():
+    tracker = KeyboardTracker()
+    src = source(123, [message(123, 10), RuntimeError("send failed")])
+    async def run():
+        await tracker.reply(src, "First", reply_markup=menu())
+        with pytest.raises(RuntimeError, match="send failed"):
+            await tracker.reply(src, "Next", reply_markup=menu())
+    asyncio.run(run())
+    src.bot.edit_message_reply_markup.assert_not_awaited()
+    assert tracker.latest[123] == 10
+
+
+def test_previous_keyboard_loaded_from_database(monkeypatch):
+    tracker = KeyboardTracker()
+    fake_store = SimpleNamespace(enabled=True, get_keyboard=object(), set_keyboard=object(),
+                                 call=AsyncMock(side_effect=[42, None]))
+    monkeypatch.setattr("app.keyboards.store", fake_store)
+    src = source(123, [message(123, 43)])
+    asyncio.run(tracker.reply(src, "New", reply_markup=menu()))
+    src.bot.edit_message_reply_markup.assert_awaited_once_with(chat_id=123, message_id=42, reply_markup=None)
+    assert fake_store.call.await_args_list[1].args == (fake_store.set_keyboard, 123, 43)

@@ -4,7 +4,7 @@
 - [x] Source structure and contributor instructions
 - [x] Secure Telegram webhook and health route
 - [x] Welcome/help/tools/privacy/cancel
-- [ ] Verify fresh-reply navigation, command menu and post-conversion actions on live Telegram
+- [ ] Verify fresh-reply navigation, previous keyboard cleanup, command menu and post-conversion actions on live Telegram
 - [x] PDF and image detection
 - [x] PDF merge, rotate and limited split
 - [x] Image to JPG/PNG/WebP and PDF

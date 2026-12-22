@@ -79,10 +79,8 @@ def test_result_menu_and_send_again(monkeypatch):
 
 def test_conversion_delivers_file_then_completion_menu(monkeypatch):
     answer = AsyncMock()
-    retire = AsyncMock()
     deliver = AsyncMock()
     monkeypatch.setattr(Message, "answer", answer)
-    monkeypatch.setattr(Message, "edit_reply_markup", retire)
     monkeypatch.setattr("app.main._read_ref", AsyncMock(return_value=b"image"))
     monkeypatch.setattr("app.main.run_conversion", AsyncMock(return_value=(b"pdf", "pdf")))
     monkeypatch.setattr("app.main._deliver", deliver)
@@ -93,7 +91,6 @@ def test_conversion_delivers_file_then_completion_menu(monkeypatch):
     try:
         asyncio.run(handle_tool(callback))
         deliver.assert_awaited_once()
-        retire.assert_awaited_once_with(reply_markup=None)
         assert "Conversion complete" in answer.call_args.args[0]
         buttons = [b.callback_data for row in answer.call_args.kwargs["reply_markup"].inline_keyboard for b in row]
         assert buttons == ["home:again", "home:menu", "home:cancel"]

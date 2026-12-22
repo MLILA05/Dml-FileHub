@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from app.config import settings
 from app.database import store
 from app.callbacks import acknowledge
+from app.keyboards import send_reply
 from app.admin import router as admin_router, AccessMiddleware, is_admin
 from app.sessions import FileRef, Session, SessionStore
 from app.processing import ProcessingError, sniff, pdf_merge, pdf_rotate, pdf_split, image_convert, pdf_extract_text, file_details, safe_filename, pdf_compress, pdf_to_docx, pdf_to_images
@@ -116,14 +117,6 @@ def result_menu():
     return kb.as_markup()
 
 
-async def retire_tool_menu(message: Message):
-    # Remove consumed action buttons without changing the original message text.
-    try:
-        await message.edit_reply_markup(reply_markup=None)
-    except TelegramAPIError:
-        logger.info("Could not clear an old tool keyboard.")
-
-
 async def register_commands(active_bot: Bot):
     try:
         await active_bot.set_my_commands(
@@ -145,22 +138,22 @@ async def register_commands(active_bot: Bot):
 
 @router.message(Command("start", "menu"))
 async def start(message: Message):
-    await message.answer(WELCOME_TEXT, reply_markup=home_menu())
+    await send_reply(message, WELCOME_TEXT, reply_markup=home_menu())
 
 
 @router.message(Command("tools"))
 async def tools(message: Message):
-    await message.answer("Choose a file tool:", reply_markup=home_menu())
+    await send_reply(message, "Choose a file tool:", reply_markup=home_menu())
 
 
 @router.message(Command("help"))
 async def help_command(message: Message):
-    await message.answer(HOME_TEXT["help"], reply_markup=back_menu())
+    await send_reply(message, HOME_TEXT["help"], reply_markup=back_menu())
 
 
 @router.message(Command("privacy"))
 async def privacy(message: Message):
-    await message.answer(HOME_TEXT["privacy"], reply_markup=back_menu())
+    await send_reply(message, HOME_TEXT["privacy"], reply_markup=back_menu())
 
 
 @router.message(Command("cancel"))
@@ -168,7 +161,7 @@ async def cancel(message: Message):
     pending = message.from_user and uploads.get(message.from_user.id)
     if pending:
         uploads.remove(message.from_user.id, pending)
-    await message.answer(
+    await send_reply(message, 
         "Current operation cancelled." if pending else "No pending operation to cancel.",
         reply_markup=home_menu(),
     )
@@ -187,12 +180,12 @@ async def navigate_home(callback: CallbackQuery):
         return
     # Send a new reply so navigation stays near the latest messages.
     if action == "menu":
-        await callback.message.answer(WELCOME_TEXT, reply_markup=home_menu())
+        await send_reply(callback.message, WELCOME_TEXT, reply_markup=home_menu())
     elif action == "cancel":
         pending = uploads.get(callback.from_user.id)
         if pending:
             uploads.remove(callback.from_user.id, pending)
-        await callback.message.answer(
+        await send_reply(callback.message, 
             "Current operation cancelled." if pending else "No pending operation to cancel.",
             reply_markup=home_menu(),
         )
@@ -204,14 +197,14 @@ async def navigate_home(callback: CallbackQuery):
                 usage = await store.call(store.user_usage, callback.from_user.id)
                 limit = "Unlimited (owner)" if is_admin(callback.from_user.id) else str(usage["limit"])
                 info = f"My account\nTelegram ID: {callback.from_user.id}\nQuota used today (UTC): {usage['today']} / {limit}\nSuccessful jobs: {usage['successful']}\nAnnouncements: /subscribe or /unsubscribe"
-            await callback.message.answer(info, reply_markup=back_menu())
+            await send_reply(callback.message, info, reply_markup=back_menu())
         except Exception:
-            await callback.message.answer("Account statistics unavailable.", reply_markup=back_menu())
+            await send_reply(callback.message, "Account statistics unavailable.", reply_markup=back_menu())
     elif action == "again":
         uploads.remove(callback.from_user.id)
-        await callback.message.answer(HOME_TEXT["upload"], reply_markup=back_menu())
+        await send_reply(callback.message, HOME_TEXT["upload"], reply_markup=back_menu())
     else:
-        await callback.message.answer(HOME_TEXT[action], reply_markup=back_menu())
+        await send_reply(callback.message, HOME_TEXT[action], reply_markup=back_menu())
 
 
 async def quota_allowed(uid: int) -> bool:
@@ -257,7 +250,7 @@ async def new_file(message: Message):
         return
     uid = message.from_user.id
     if sem.locked():
-        await message.answer("The service is busy. Please retry shortly.")
+        await send_reply(message, "The service is busy. Please retry shortly.")
         return
     try:
         tgfile = message.document or message.photo[-1]
@@ -278,20 +271,20 @@ async def new_file(message: Message):
                 raise ProcessingError("Combined PDF inputs exceed the upload limit.")
             prior.merge.append(ref)
             prior.touch()
-            await message.answer(f"PDF {len(prior.merge)} added. Send another PDF or tap Finish Merge.", reply_markup=merge_menu(prior.nonce))
+            await send_reply(message, f"PDF {len(prior.merge)} added. Send another PDF or tap Finish Merge.", reply_markup=merge_menu(prior.nonce))
             return
         state = Session(ref)
         uploads.put(uid, state)
-        await message.answer(
+        await send_reply(message, 
             f"✅ File received successfully!\n\nFilename: {filename}\nFormat: {fmt}\n"
             f"Size: {ref.size / 1024 / 1024:.2f} MB\n{details}\n\nSelect an operation:",
             reply_markup=menu(ref.kind, state.nonce),
         )
     except ProcessingError as exc:
-        await message.answer(f"⚠️ {exc}")
+        await send_reply(message, f"⚠️ {exc}")
     except Exception:
         logger.warning("File handling failed")
-        await message.answer("⚠️ Could not download this file. Please try a smaller file.")
+        await send_reply(message, "⚠️ Could not download this file. Please try a smaller file.")
 
 async def _deliver(message: Message, content: bytes, filename: str):
     if len(content) > 45 * 1024 * 1024:
@@ -318,8 +311,7 @@ async def handle_tool(callback: CallbackQuery):
         if uploads.get(uid) is not state:
             return
         uploads.remove(uid, state)
-        await retire_tool_menu(callback.message)
-        await callback.message.answer("Current operation cancelled.", reply_markup=home_menu())
+        await send_reply(callback.message, "Current operation cancelled.", reply_markup=home_menu())
         return
     if action == "rename":
         if state.waiting or state.renaming:
@@ -331,8 +323,7 @@ async def handle_tool(callback: CallbackQuery):
             return
         state.renaming = True
         state.touch()
-        await retire_tool_menu(callback.message)
-        await callback.message.answer("Enter a new filename (without its extension), or /cancel.")
+        await send_reply(callback.message, "Enter a new filename (without its extension), or /cancel.")
         return
     if action == "merge":
         if state.source.kind != "pdf" or state.waiting or state.renaming:
@@ -345,8 +336,7 @@ async def handle_tool(callback: CallbackQuery):
         state.merge = [state.source]
         state.waiting = True
         state.touch()
-        await retire_tool_menu(callback.message)
-        await callback.message.answer("Send the next PDF (up to 5 total), then tap Finish Merge.", reply_markup=merge_menu(state.nonce))
+        await send_reply(callback.message, "Send the next PDF (up to 5 total), then tap Finish Merge.", reply_markup=merge_menu(state.nonce))
         return
     if action == "finish" and (not state.waiting or len(state.merge) < 2):
         await acknowledge(callback, "Send at least one more PDF.", show_alert=True)
@@ -365,18 +355,17 @@ async def handle_tool(callback: CallbackQuery):
         if not await acknowledge(callback, "Checking operation…"):
             return
         if uploads.get(uid) is not state:
-            await callback.message.answer("File session expired. Send your file again.")
+            await send_reply(callback.message, "File session expired. Send your file again.")
             return
         if not await quota_allowed(uid):
-            await callback.message.answer("Daily usage limit reached or quota unavailable.")
+            await send_reply(callback.message, "Daily usage limit reached or quota unavailable.")
             return
         if uploads.get(uid) is not state:
-            await callback.message.answer("File session expired. Send your file again.")
+            await send_reply(callback.message, "File session expired. Send your file again.")
             return
         uploads.remove(uid, state)
         started = True
-        await retire_tool_menu(callback.message)
-        await callback.message.answer("⏳ Processing your file…")
+        await send_reply(callback.message, "⏳ Processing your file…")
         source_size = sum(ref.size for ref in state.merge) if action == "finish" else state.source.size
         output_size = 0
         if action == "finish":
@@ -415,14 +404,14 @@ async def handle_tool(callback: CallbackQuery):
                 output_size = len(result)
                 await _deliver(callback.message, result, f"converted.{ext}")
         success = True
-        await callback.message.answer(conversion_summary(source_size, output_size, action), reply_markup=result_menu())
+        await send_reply(callback.message, conversion_summary(source_size, output_size, action), reply_markup=result_menu())
     except ProcessingError as exc:
-        await callback.message.answer(f"⚠️ {exc}", reply_markup=result_menu())
+        await send_reply(callback.message, f"⚠️ {exc}", reply_markup=result_menu())
     except asyncio.TimeoutError:
-        await callback.message.answer("⚠️ Processing timed out. Try a smaller file.", reply_markup=result_menu())
+        await send_reply(callback.message, "⚠️ Processing timed out. Try a smaller file.", reply_markup=result_menu())
     except Exception:
         logger.warning("Processing failed")
-        await callback.message.answer("⚠️ Processing failed. Try a smaller or different file.", reply_markup=result_menu())
+        await send_reply(callback.message, "⚠️ Processing failed. Try a smaller or different file.", reply_markup=result_menu())
     finally:
         sem.release()
         if started:
@@ -450,19 +439,19 @@ async def rename_file(message: Message):
         return
     name = (message.text or "").strip()
     if not name or name.startswith("/") or len(name) > 80:
-        await message.answer("Enter a filename of 1–80 characters, or /cancel.")
+        await send_reply(message, "Enter a filename of 1–80 characters, or /cancel.")
         return
     if sem.locked():
-        await message.answer("The service is busy. Please retry shortly.")
+        await send_reply(message, "The service is busy. Please retry shortly.")
         return
     await sem.acquire()
     started = success = False
     try:
         if not await quota_allowed(uid):
-            await message.answer("Daily usage limit reached or quota unavailable.")
+            await send_reply(message, "Daily usage limit reached or quota unavailable.")
             return
         if uploads.get(uid) is not state:
-            await message.answer("File session expired.")
+            await send_reply(message, "File session expired.")
             return
         uploads.remove(uid, state)
         started = True
@@ -471,12 +460,12 @@ async def rename_file(message: Message):
         filename = safe_filename(name + "." + ext, ext)
         await _deliver(message, raw, filename)
         success = True
-        await message.answer(f"✅ File renamed to {filename}.", reply_markup=result_menu())
+        await send_reply(message, f"✅ File renamed to {filename}.", reply_markup=result_menu())
     except ProcessingError as exc:
-        await message.answer(f"⚠️ {exc}", reply_markup=result_menu())
+        await send_reply(message, f"⚠️ {exc}", reply_markup=result_menu())
     except Exception:
         logger.warning("Rename failed")
-        await message.answer("Could not rename the file.", reply_markup=result_menu())
+        await send_reply(message, "Could not rename the file.", reply_markup=result_menu())
     finally:
         sem.release()
         if started:

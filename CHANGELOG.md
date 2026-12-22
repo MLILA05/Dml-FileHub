@@ -2,6 +2,12 @@
 
 All meaningful development changes must be recorded here. Each AI assistant or developer **must read this file before coding** and append an entry after changes.
 
+## [Unreleased] - 2026-12-22 (clean Telegram conversation keyboards)
+
+- Owner requested that previous reply buttons disappear when the bot sends the next response. Centralized private conversation replies for user menus, file operations and admin panels: send the new message first, then remove previous tracked and clicked legacy inline keyboards without altering message text or documents.
+- Added bounded per-chat tracking with fixed lock stripes. Persist the latest keyboard message ID in the existing MongoDB user document when configured; no message content stored. Failed sends preserve previous controls. Telegram may refuse edits to deleted/older messages; cleanup is best effort. Untracked old menus predating the update can be cleared when clicked.
+- Added regression tests for sequential replies, plain replies, chat isolation, legacy clicks, failed sends and persisted keyboard recovery. Local pytest/aiogram unavailable; static syntax check only. Verify manually after pulling and restarting via Supervisor. No credentials or additional paid resources.
+
 ## [Unreleased] - 2026-12-22 (VPS process supervision)
 
 - Owner requested continuous operation and automatic restart after closing SSH. Added a user-owned Supervisor configuration with single polling process, loopback health port, automatic child restart, bounded startup retries, private local control socket and rotating logs. No root or paid services required.

@@ -10,6 +10,7 @@ from aiogram.exceptions import TelegramAPIError
 from app.config import settings
 from app.database import store
 from app.callbacks import acknowledge
+from app.keyboards import send_reply
 
 router = Router()
 router.message.filter(F.chat.type == "private")
@@ -38,7 +39,7 @@ class AccessMiddleware(BaseMiddleware):
                 if isinstance(event, CallbackQuery):
                     await acknowledge(event, "Service temporarily unavailable.", show_alert=True)
                 else:
-                    await event.answer("Service temporarily unavailable.")
+                    await send_reply(event, "Service temporarily unavailable.")
                 return
         if (blocked or maintenance) and not is_admin(user.id):
             if isinstance(event, Message) and (event.text or "").split(" ", 1)[0].split("@", 1)[0] == "/unsubscribe":
@@ -47,7 +48,7 @@ class AccessMiddleware(BaseMiddleware):
             if isinstance(event, CallbackQuery):
                 await acknowledge(event, reason, show_alert=True)
             else:
-                await event.answer(reason)
+                await send_reply(event, reason)
             return
         return await handler(event, data)
 
@@ -70,7 +71,7 @@ async def panel(message):
     stats = await store.call(store.stats)
     policy = await store.call(store.policy)
     rate = f"{stats['success'] / stats['jobs'] * 100:.1f}%" if stats["jobs"] else "N/A"
-    await message.answer(
+    await send_reply(message, 
         "🔐 Dml FileHub — Admin Panel\n\n"
         f"Total users: {stats['users']}\nActive today (UTC): {stats['active']}\n"
         f"Files processed: {stats['files']}\nSuccess rate: {rate}\n"
@@ -81,10 +82,10 @@ async def panel(message):
 
 async def authorized(message):
     if not owner_message(message):
-        await message.answer("This command is restricted to the owner.")
+        await send_reply(message, "This command is restricted to the owner.")
         return False
     if not store.enabled:
-        await message.answer("Admin database is not configured.")
+        await send_reply(message, "Admin database is not configured.")
         return False
     return True
 
@@ -94,7 +95,7 @@ async def admin(message: Message):
         try:
             await panel(message)
         except Exception:
-            await message.answer("Admin database temporarily unavailable.")
+            await send_reply(message, "Admin database temporarily unavailable.")
 
 @router.message(Command("block", "unblock"))
 async def block_user(message: Message, command: CommandObject):
@@ -102,13 +103,13 @@ async def block_user(message: Message, command: CommandObject):
         return
     target = (command.args or "").strip()
     if not target.isascii() or not target.isdigit() or len(target) > 16 or is_admin(int(target)):
-        await message.answer("Provide a valid non-owner Telegram user ID.")
+        await send_reply(message, "Provide a valid non-owner Telegram user ID.")
         return
     try:
         found = await store.call(store.set_block, int(target), command.command == "block")
-        await message.answer("User status updated." if found else "User not found.", reply_markup=panel_menu())
+        await send_reply(message, "User status updated." if found else "User not found.", reply_markup=panel_menu())
     except Exception:
-        await message.answer("Unable to update user status.")
+        await send_reply(message, "Unable to update user status.")
 
 @router.message(Command("limit"))
 async def update_limit(message: Message, command: CommandObject):
@@ -116,25 +117,25 @@ async def update_limit(message: Message, command: CommandObject):
         return
     value = (command.args or "").strip()
     if not value.isascii() or not value.isdigit() or len(value) > 4 or not 1 <= int(value) <= 1000:
-        await message.answer("Use /limit 20 (1–1000 jobs per UTC day).")
+        await send_reply(message, "Use /limit 20 (1–1000 jobs per UTC day).")
         return
     try:
         await store.call(store.set_policy, "limit", int(value))
-        await message.answer("Daily limit updated.", reply_markup=panel_menu())
+        await send_reply(message, "Daily limit updated.", reply_markup=panel_menu())
     except Exception:
-        await message.answer("Unable to update limits.")
+        await send_reply(message, "Unable to update limits.")
 
 @router.message(Command("subscribe", "unsubscribe"))
 async def subscriptions(message: Message, command: CommandObject):
     if not store.enabled or not message.from_user:
-        await message.answer("Subscriptions are unavailable.")
+        await send_reply(message, "Subscriptions are unavailable.")
         return
     try:
         subscribe = command.command == "subscribe"
         await store.call(store.subscribe, message.from_user.id, subscribe)
-        await message.answer("Subscribed to bot announcements." if subscribe else "Unsubscribed from bot announcements.")
+        await send_reply(message, "Subscribed to bot announcements." if subscribe else "Unsubscribed from bot announcements.")
     except Exception:
-        await message.answer("Unable to update subscription.")
+        await send_reply(message, "Unable to update subscription.")
 
 @router.message(Command("broadcast"))
 async def broadcast(message: Message, command: CommandObject):
@@ -142,23 +143,23 @@ async def broadcast(message: Message, command: CommandObject):
         return
     body = (command.args or "").strip()
     if not body or len(body) > 3000:
-        await message.answer("Use /broadcast followed by your announcement (max 3000 characters).")
+        await send_reply(message, "Use /broadcast followed by your announcement (max 3000 characters).")
         return
     try:
         recipients = await store.call(store.subscribers)
         if not recipients:
-            await message.answer("No subscribed users yet. Users can opt in with /subscribe.")
+            await send_reply(message, "No subscribed users yet. Users can opt in with /subscribe.")
             return
         if len(recipients) > 100:
-            await message.answer("More than 100 subscribers; bulk broadcast is not yet supported.")
+            await send_reply(message, "More than 100 subscribers; bulk broadcast is not yet supported.")
             return
         uid = message.from_user.id
         nonce = secrets.token_hex(8)
         drafts[uid] = (nonce, time.monotonic() + 300, body, recipients)
-        await message.answer(f"Broadcast preview — {len(recipients)} opted-in users:\n\n{body}\n\nSend now?",
+        await send_reply(message, f"Broadcast preview — {len(recipients)} opted-in users:\n\n{body}\n\nSend now?",
             reply_markup=keyboard([("✅ Confirm send", "send:" + nonce), ("✖ Cancel", "discard:" + nonce)]))
     except Exception:
-        await message.answer("Unable to prepare broadcast.")
+        await send_reply(message, "Unable to prepare broadcast.")
 
 @router.callback_query(F.data.startswith("admin:"))
 async def admin_action(callback: CallbackQuery):
@@ -179,36 +180,36 @@ async def admin_action(callback: CallbackQuery):
         elif action == "users":
             rows = await store.call(store.recent_users)
             body = "\n".join(f"{u['_id']} — {'Blocked' if u.get('blocked') else 'Active'}" for u in rows)
-            await message.answer("Recent users (up to 10)\n" + (body or "No users yet."), reply_markup=back)
+            await send_reply(message, "Recent users (up to 10)\n" + (body or "No users yet."), reply_markup=back)
         elif action == "errors":
             rows = await store.call(store.recent_errors)
             body = "\n".join(f"{r['at']:%Y-%m-%d %H:%M} UTC — {r['action']} failed" for r in rows)
-            await message.answer("Recent failed jobs (no file contents)\n" + (body or "No failures recorded."), reply_markup=back)
+            await send_reply(message, "Recent failed jobs (no file contents)\n" + (body or "No failures recorded."), reply_markup=back)
         elif action == "settings":
-            await message.answer(f"Bot settings\nMode: {settings.bot_mode}\nMax input: {settings.max_file_size_mb} MB\nConcurrent jobs: {settings.max_concurrent_jobs}\nTimeout: {settings.processing_timeout_seconds}s (soft)\nChange runtime settings in VPS .env.", reply_markup=back)
+            await send_reply(message, f"Bot settings\nMode: {settings.bot_mode}\nMax input: {settings.max_file_size_mb} MB\nConcurrent jobs: {settings.max_concurrent_jobs}\nTimeout: {settings.processing_timeout_seconds}s (soft)\nChange runtime settings in VPS .env.", reply_markup=back)
         elif action == "limits":
             policy = await store.call(store.policy)
-            await message.answer(f"Daily jobs per user: {policy['limit']}\nReset: midnight UTC\nChange with /limit 20. Failed attempts count.", reply_markup=back)
+            await send_reply(message, f"Daily jobs per user: {policy['limit']}\nReset: midnight UTC\nChange with /limit 20. Failed attempts count.", reply_markup=back)
         elif action == "block":
-            await message.answer("Use /block USER_ID or /unblock USER_ID. Find IDs under Manage users. Owners cannot be blocked.", reply_markup=back)
+            await send_reply(message, "Use /block USER_ID or /unblock USER_ID. Find IDs under Manage users. Owners cannot be blocked.", reply_markup=back)
         elif action == "maintenance":
             policy = await store.call(store.policy)
-            await message.answer(f"Maintenance: {'ON' if policy['maintenance'] else 'OFF'}. This restricts new non-owner actions.",
+            await send_reply(message, f"Maintenance: {'ON' if policy['maintenance'] else 'OFF'}. This restricts new non-owner actions.",
                 reply_markup=keyboard([("Enable maintenance", "maint:on"), ("Disable maintenance", "maint:off"), ("⬅ Admin panel", "panel")]))
         elif action in {"maint:on", "maint:off"}:
             await store.call(store.set_policy, "maintenance", action == "maint:on")
             await panel(message)
         elif action == "broadcast":
-            await message.answer("Send /broadcast followed by your message. A preview and confirmation are required. Only opted-in users receive announcements (max 100).", reply_markup=back)
+            await send_reply(message, "Send /broadcast followed by your message. A preview and confirmation are required. Only opted-in users receive announcements (max 100).", reply_markup=back)
         elif action.startswith(("send:", "discard:")):
             uid = callback.from_user.id
             draft = drafts.get(uid)
             if not draft or draft[0] != action.partition(":")[2] or draft[1] < time.monotonic():
-                await message.answer("Broadcast preview expired.", reply_markup=back)
+                await send_reply(message, "Broadcast preview expired.", reply_markup=back)
                 return
             drafts.pop(uid, None)
             if action.startswith("discard:"):
-                await message.answer("Broadcast cancelled.", reply_markup=back)
+                await send_reply(message, "Broadcast cancelled.", reply_markup=back)
                 return
             sent = failed = skipped = 0
             interrupted = False
@@ -228,6 +229,6 @@ async def admin_action(callback: CallbackQuery):
                     failed += 1
                 await asyncio.sleep(0.12)
             status = "Broadcast interrupted; do not blindly resend." if interrupted else "Broadcast finished."
-            await message.answer(f"{status} Sent: {sent}, failed: {failed}, skipped: {skipped}.", reply_markup=back)
+            await send_reply(message, f"{status} Sent: {sent}, failed: {failed}, skipped: {skipped}.", reply_markup=back)
     except Exception:
-        await message.answer("Admin action could not complete. Check database availability.", reply_markup=back)
+        await send_reply(message, "Admin action could not complete. Check database availability.", reply_markup=back)
